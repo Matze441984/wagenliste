@@ -27,26 +27,37 @@ def _num_out(v):
     return (str(int(f)) if f == int(f) else ('%.3f' % f).rstrip('0').rstrip('.')).replace('.', ',')
 
 
+OPTS = {'art': ['fest', 'lastwechsel', 'automatisch'], 'sohle': ['', 'LL', 'K', 'GG'], 'hb': ['', 'boden', 'buehne'], 'bool': ['nein', 'ja']}
+
+
+def spalten():
+    return [{'name': n, 'db': db, 't': t, 'opt': OPTS.get(t)} for n, db, t in COLS]
+
+
+def to_rec(r):
+    """DB-Zeile -> dict {db-Spalte: Text} im CSV-Format."""
+    hb = r.get('hb_art') or ('boden' if r.get('hb_boden') else ('buehne' if r.get('hb_kn') else ''))
+    rec = {}
+    for _, db, t in COLS:
+        v = hb if db == 'hb_art' else r.get(db)
+        if t == 'nr':
+            rec[db] = fmt_n(v)
+        elif t == 'bool':
+            rec[db] = 'ja' if v else 'nein'
+        elif t in ('num', 'int'):
+            rec[db] = _num_out(v)
+        else:
+            rec[db] = '' if v is None else str(v)
+    return rec
+
+
 def to_csv(rows):
     out = io.StringIO()
     w = csv.writer(out, delimiter=';', lineterminator='\r\n')
     w.writerow([n for n, _, _ in COLS])
     for r in rows:
-        hb = r.get('hb_art') or ('boden' if r.get('hb_boden') else ('buehne' if r.get('hb_kn') else ''))
-        line = []
-        for _, db, t in COLS:
-            v = r.get(db)
-            if db == 'hb_art':
-                v = hb
-            if t == 'nr':
-                line.append(fmt_n(v))
-            elif t == 'bool':
-                line.append('ja' if v else 'nein')
-            elif t in ('num', 'int'):
-                line.append(_num_out(v))
-            else:
-                line.append('' if v is None else str(v))
-        w.writerow(line)
+        rec = to_rec(r)
+        w.writerow([rec[db] for _, db, _ in COLS])
     return '\ufeff' + out.getvalue()
 
 

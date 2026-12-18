@@ -38,8 +38,9 @@ Backup: `docker compose exec db pg_dump -U wagenliste wagenliste > backup.sql`
 ## Katalog neu erzeugen
     python3 tools/build_catalog.py <GCU-Damages-Codes.xlsx> <AVV-Anlage9.pdf>   # braucht poppler-utils
 
-## CSV-Import/Export der Wagen (nur Admin)
-Unter „Wagen" gibt es **CSV exportieren** und **CSV importieren**. Format: Semikolon, UTF-8, Dezimalkomma (öffnet direkt in Excel).
-Zuordnung über die Wagennummer: bekannte Nummer = Änderung, unbekannte = neuer Wagen. Es wird nie gelöscht, Schäden bleiben unberührt.
-Der Import zeigt erst eine Vorschau (neu / geändert / Fehler); bei Fehlern wird nichts importiert. Spalten dürfen fehlen
-(z. B. nur `Wagennummer;Bemerkung`) – dann werden nur diese Felder geändert. Wagennummer in Excel als Text lassen (mit Leerzeichen, wie exportiert).
+## Wagen-Tabelle und CSV-Import (nur Admin)
+Unter „Wagen": **CSV exportieren**, **CSV importieren** und **Tabellenansicht**. Format: Semikolon, UTF-8, Dezimalkomma (öffnet direkt in Excel).
+Der Import lädt die CSV in einen Tabelleneditor: jede Zelle ist bearbeitbar, die Zeilen werden live geprüft (neu / geändert / unverändert / Fehler mit Grund),
+Filter nach Status, Sammelbearbeitung für markierte Zeilen, Zeilen entfernen/hinzufügen, „Korrigierte CSV laden". Übernommen werden nur gültige neue/geänderte Zeilen.
+Zuordnung über die Wagennummer; es wird nie gelöscht, Schäden bleiben unberührt. Spalten dürfen in der CSV fehlen (z. B. nur `Wagennummer;Bemerkung`).
+Die Tabellenansicht ist derselbe Editor mit allen Wagen aus der Datenbank (dort ist auch das Ändern der Wagennummer möglich). Wagennummer in Excel als Text lassen.

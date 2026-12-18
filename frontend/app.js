@@ -54,7 +54,7 @@ function render() {
   if (!ME) return loginView(app);
   const [a, id] = route();
   if (a === 'zug' && id) return trainView(app, +id);
-  const views = { zuege: trainsView, wagen: wagonsView, loks: locosView, schaden: damageSearchView, benutzer: usersView, konto: accountView };
+  const views = { zuege: trainsView, wagen: wagonsView, loks: locosView, schaden: damageSearchView, benutzer: usersView, konto: accountView, tabelle: tabelleView };
   (views[a] || trainsView)(app);
 }
 
@@ -88,7 +88,7 @@ async function usersView(app) {
 // ================= Wagen =================
 const BREMS = { fest: 'fest', lastwechsel: 'Lastwechsel', automatisch: 'automatisch' };
 async function wagonsView(app) {
-  app.innerHTML = layout('wagen', `<h1>Wagen</h1><div class="row" style="margin-bottom:10px"><input id="q" placeholder="Nummer oder Gattung suchen" style="max-width:320px"><button id="new">+ Neuer Wagen</button>${ME.role === 'admin' ? '<a class="btn sec" href="/api/admin/wagons.csv" download="wagen.csv">CSV exportieren</a><button class="sec" id="imp">CSV importieren</button><input type="file" id="impf" accept=".csv,text/csv,text/plain" hidden>' : ''}</div><div class="card tablew" id="lst"></div>`);
+  app.innerHTML = layout('wagen', `<h1>Wagen</h1><div class="row" style="margin-bottom:10px"><input id="q" placeholder="Nummer oder Gattung suchen" style="max-width:320px"><button id="new">+ Neuer Wagen</button>${ME.role === 'admin' ? '<a class="btn sec" href="/api/admin/wagons.csv" download="wagen.csv">CSV exportieren</a><button class="sec" id="imp">CSV importieren</button><button class="sec" id="tabv">Tabellenansicht</button><input type="file" id="impf" accept=".csv,text/csv,text/plain" hidden>' : ''}</div><div class="card tablew" id="lst"></div>`);
   const load = () => run(async () => {
     const ws = await api('/wagons?search=' + encodeURIComponent($('#q').value));
     $('#lst').innerHTML = ws.length ? `<table><tr><th>Nummer</th><th>Gattung</th><th class="num">Achsen</th><th class="num">Eigen t</th><th>Bremse</th><th>Handbremse</th><th>Schäden</th></tr>${ws.map(w => `<tr class="click" data-id="${w.id}"><td>${fmtN(w.nummer)}</td><td>${esc(w.gattung)}</td><td class="num">${w.achsen}</td><td class="num">${fmtDe(w.eigengewicht)}</td><td>${BREMS[w.bremsart]} ${esc(w.sohle || '')}</td><td>${hbArt(w) ? (hbArt(w) === 'boden' ? '(H)' : 'H') + (w.hb_kn ? ' ' + fmtDe(w.hb_kn) + ' kN' : '') : ''}</td><td>${w.offene_schaeden ? `<span class="badge red">${w.offene_schaeden} offen</span>` : ''}</td></tr>`).join('')}</table>` : '<p class="muted">Keine Wagen gefunden.</p>';
@@ -98,41 +98,12 @@ async function wagonsView(app) {
   $('#new').onclick = () => wagonDialog(null, load);
   if ($('#imp')) {
     $('#imp').onclick = () => $('#impf').click();
+    $('#tabv').onclick = () => run(() => openTable('db'));
     $('#impf').onchange = async ev => {
       const f = ev.target.files[0]; ev.target.value = ''; if (!f) return;
       const buf = await f.arrayBuffer(); let text;
       try { text = new TextDecoder('utf-8', { fatal: true }).decode(buf); } catch { text = new TextDecoder('windows-1252').decode(buf); }
-      run(async () => {
-        const r = await api('/admin/wagons/import', { method: 'POST', body: { csv: text, apply: false } });
-        const c = r.anzahl, Z = r.zeilen.filter(z => z.status !== 'unverändert'), sel = new Set(Z.filter(z => z.status === 'neu' || z.status === 'geändert').map(z => z.zeile));
-        let filt = 'alle';
-        const el = modal(`<h2>CSV-Import: Vorschau</h2><p><b>${c['neu']}</b> neu · <b>${c['geändert']}</b> geändert · ${c['unverändert']} unverändert · <b class="${c['fehler'] ? 'err' : ''}">${c['fehler']}</b> Fehler</p>
-          ${r.ignorierte_spalten.length ? `<div class="warn">Unbekannte Spalten werden ignoriert: ${esc(r.ignorierte_spalten.join(', '))}</div>` : ''}
-          <div class="row" id="tabs" style="margin-bottom:8px">${[['alle', 'Alle'], ['neu', 'Neu'], ['geändert', 'Geändert'], ['fehler', 'Fehler']].map(([k, l]) => `<button class="sec sm" data-f="${k}">${l}</button>`).join('')}</div>
-          <div class="tablew" style="max-height:48vh;overflow:auto" id="pv"></div>
-          <p class="muted">Es werden keine Wagen gelöscht und keine Schäden verändert. Fehlerzeilen werden nie importiert; häkchenlose Zeilen auch nicht.</p>
-          <div class="row"><button id="go"></button>${c['fehler'] ? '<button class="sec" id="errcsv">Fehlerzeilen als CSV laden</button>' : ''}<button class="sec" id="cl">Abbrechen</button></div>`, true);
-        const draw = () => {
-          const rows = Z.filter(z => filt === 'alle' || z.status === filt);
-          $('#pv').innerHTML = rows.length ? `<table><tr><th></th><th>Zeile</th><th>Wagen</th><th>Status</th><th>Details</th></tr>${rows.map(z => {
-            const ok = z.status === 'neu' || z.status === 'geändert';
-            const det = z.fehler ? `<span class="err">${esc(z.fehler)}</span><div class="muted">${esc((z.roh || []).map((v, i) => v.trim() ? (r.kopf[i] || '?') + ': ' + v.trim() : '').filter(Boolean).join(' · '))}</div>` : (esc(z.aenderungen.join(' · ')) || '(neuer Wagen)');
-            return `<tr><td>${ok ? `<input type="checkbox" class="pk" data-z="${z.zeile}" ${sel.has(z.zeile) ? 'checked' : ''}>` : ''}</td><td>${z.zeile}</td><td>${esc(z.nummer)}</td><td><span class="badge ${z.status === 'fehler' ? 'red' : 'ok'}">${z.status}</span></td><td>${det}</td></tr>`;
-          }).join('')}</table>` : '<p class="muted">Keine Zeilen.</p>';
-          $$('.pk', el).forEach(k => k.onchange = () => { k.checked ? sel.add(+k.dataset.z) : sel.delete(+k.dataset.z); upd(); });
-          $$('#tabs button', el).forEach(bt => bt.classList.toggle('sec', bt.dataset.f !== filt));
-        };
-        const upd = () => { const g = $('#go'); g.textContent = `${sel.size} Wagen importieren`; g.disabled = !sel.size; };
-        $$('#tabs button', el).forEach(bt => bt.onclick = () => { filt = bt.dataset.f; draw(); });
-        $('#cl').onclick = closeModal;
-        if ($('#errcsv')) $('#errcsv').onclick = () => {
-          const q = v => /[;"\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
-          const lines = [[...r.kopf, 'Fehler'].map(q).join(';'), ...r.zeilen.filter(z => z.status === 'fehler').map(z => [...r.kopf.map((_, i) => (z.roh || [])[i] || ''), z.fehler].map(q).join(';'))];
-          const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\ufeff' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' })); a.download = 'wagen-fehler.csv'; a.click();
-        };
-        $('#go').onclick = () => run(async () => { const x = await api('/admin/wagons/import', { method: 'POST', body: { csv: text, apply: true, zeilen: [...sel] } }); closeModal(); toast(`${x.importiert} Wagen importiert`); load(); });
-        draw(); upd();
-      });
+      run(() => openTable('csv', text));
     };
   }
   load();
@@ -347,3 +318,90 @@ async function trainView(app, id) {
 }
 
 boot();
+
+
+// ================= Tabelleneditor (Admin): CSV-Import & Tabellenansicht =================
+let TAB = null, TABK = 0;
+async function openTable(kind, csvText) {
+  const r = kind === 'csv' ? await api('/admin/wagons/parse', { method: 'POST', body: { csv: csvText } }) : await api('/admin/wagons/table');
+  TAB = { kind, spalten: r.spalten, ignored: r.ignorierte_spalten || [], rows: r.rows.map(x => ({ ...x, _k: ++TABK })), mark: new Set(), filt: 'alle', q: '', seq: 0 };
+  location.hash = '#/tabelle'; render();
+}
+function tabelleView(app) {
+  if (!TAB || ME.role !== 'admin') { location.hash = '#/wagen'; return; }
+  const T = TAB, S = T.spalten, LIM = 300;
+  const strip = r => { const o = { ...r }; delete o._k; delete o._r; return o; };
+  const st = r => (r._r ? r._r.status : '…');
+  const blank = () => ({ ...Object.fromEntries(S.map(c => [c.db, ''])), scheibe: 'nein', einloesig: 'nein', hb_art: '', _k: ++TABK });
+  const HBL = { '': 'keine', boden: 'bodenbedienbar', buehne: 'bühnenbedient' };
+  app.innerHTML = layout('wagen', `<h1>${T.kind === 'csv' ? 'CSV-Import' : 'Tabellenansicht Wagen'}</h1>
+   <div class="card">
+    ${T.ignored.length ? `<div class="warn">Unbekannte Spalten werden ignoriert: ${esc(T.ignored.join(', '))}</div>` : ''}
+    <div class="row" style="margin-bottom:8px"><span id="cnt"></span><span class="sp"></span>
+     ${[['alle', 'Alle'], ['neu', 'Neu'], ['geändert', 'Geändert'], ['fehler', 'Fehler']].map(([k, l]) => `<button class="sm sec ft" data-f="${k}">${l}</button>`).join('')}
+     <input id="tq" placeholder="Filter (Nummer, Gattung …)" style="max-width:220px"></div>
+    <div class="row" style="margin-bottom:8px"><b>Markierte (<span id="mk">0</span>):</b>
+     <select id="bf" style="max-width:220px">${S.filter(c => c.db !== 'nummer').map(c => `<option value="${c.db}">${c.name}</option>`).join('')}</select><span id="bv"></span>
+     <button class="sm" id="bset">Setzen</button><button class="sm sec" id="brm">Aus Liste entfernen</button><span class="sp"></span>
+     <button class="sm sec" id="add">+ Zeile</button><button class="sm sec" id="dl">Korrigierte CSV laden</button></div>
+    <div class="row"><button id="apply">Übernehmen</button><button class="sec" id="cancel">Verwerfen</button><span class="muted">Es wird nichts gelöscht; Schäden bleiben unberührt. Nur gültige neue/geänderte Zeilen werden übernommen.</span></div>
+   </div>
+   <div class="card tablew" id="tb" style="max-height:62vh;overflow:auto"></div>`);
+  const cellHtml = (r, c) => {
+    const v = r[c.db] ?? '', cls = `tc${r._r && r._r.geaendert && r._r.geaendert.includes(c.db) ? ' chg' : ''}`;
+    if (c.opt) return `<select class="${cls}" data-db="${c.db}">${c.opt.map(o => `<option value="${o}" ${String(v) === o ? 'selected' : ''}>${c.db === 'hb_art' ? HBL[o] : (o || '–')}</option>`).join('')}</select>`;
+    const w = c.db === 'nummer' ? 150 : c.db === 'bemerkung' ? 200 : c.t === 'txt' ? 90 : c.db === 'bremsart' ? 120 : 70;
+    return `<input class="${cls}" data-db="${c.db}" value="${esc(v)}" style="width:${w}px">`;
+  };
+  const stHtml = r => { const z = r._r; if (!z) return '<span class="muted">…</span>'; return z.status === 'fehler' ? `<span class="badge red">fehler</span><div class="err" style="font-size:12px;max-width:260px">${esc(z.fehler)}</div>` : `<span class="badge ${z.status === 'unverändert' ? '' : 'ok'}">${z.status}</span>${z.aenderungen.length ? `<div class="muted" style="font-size:12px;max-width:260px">${esc(z.aenderungen.join(' · '))}</div>` : ''}`; };
+  const visible = () => T.rows.filter(r => (T.filt === 'alle' || st(r) === T.filt) && (!T.q || [r.nummer, r.gattung, r.bemerkung].join(' ').toLowerCase().includes(T.q)));
+  const counts = () => { const c = { neu: 0, 'geändert': 0, 'unverändert': 0, fehler: 0 }; T.rows.forEach(r => { if (r._r) c[r._r.status]++; }); return c; };
+  const upd = () => {
+    const c = counts(), n = c.neu + c['geändert'];
+    $('#cnt').innerHTML = `<b>${T.rows.length}</b> Zeilen · <b>${c.neu}</b> neu · <b>${c['geändert']}</b> geändert · ${c['unverändert']} unverändert · <b class="${c.fehler ? 'err' : ''}">${c.fehler}</b> Fehler`;
+    $('#apply').textContent = `${n} Wagen übernehmen`; $('#apply').disabled = !n; $('#mk').textContent = T.mark.size;
+    $$('.ft').forEach(b => b.classList.toggle('sec', b.dataset.f !== T.filt));
+    $$('#tb tr[data-k]').forEach(tr => { const r = T.rows.find(x => x._k === +tr.dataset.k); if (!r) return; $('.st', tr).innerHTML = stHtml(r); $$('.tc', tr).forEach(i => i.classList.toggle('chg', !!(r._r && r._r.geaendert && r._r.geaendert.includes(i.dataset.db)))); });
+  };
+  const draw = () => {
+    const rows = visible(), sh = rows.slice(0, LIM);
+    $('#tb').innerHTML = `<table><tr><th><input type="checkbox" id="all"></th><th>Status</th>${S.map(c => `<th>${c.name}</th>`).join('')}</tr>${sh.map(r => `<tr data-k="${r._k}"><td><input type="checkbox" class="mkc" ${T.mark.has(r._k) ? 'checked' : ''}></td><td class="st" style="min-width:260px">${stHtml(r)}</td>${S.map(c => `<td>${cellHtml(r, c)}</td>`).join('')}</tr>`).join('')}</table>${rows.length > LIM ? `<p class="muted">${LIM} von ${rows.length} Zeilen angezeigt – Filter benutzen.</p>` : ''}`;
+    upd();
+  };
+  let timer; const sched = () => { T.seq++; clearTimeout(timer); timer = setTimeout(check, 450); };
+  const check = async () => {
+    const seq = ++T.seq;
+    try {
+      const r = await api('/admin/wagons/check', { method: 'POST', body: { rows: T.rows.map(strip) } });
+      if (seq !== T.seq) return; r.zeilen.forEach((z, i) => { T.rows[i]._r = z; }); upd();
+    } catch (e) { toast(e.message, true); }
+  };
+  const bvDraw = () => { const c = S.find(x => x.db === $('#bf').value); $('#bv').innerHTML = c.opt ? `<select id="bval">${c.opt.map(o => `<option value="${o}">${c.db === 'hb_art' ? HBL[o] : (o || '(leer)')}</option>`).join('')}</select>` : '<input id="bval" style="width:140px" placeholder="Wert (leer = löschen)">'; };
+  const tb = $('#tb');
+  tb.oninput = tb.onchange = ev => {
+    const el = ev.target, tr = el.closest('tr'); if (!tr) return;
+    if (el.id === 'all') { visible().slice(0, LIM).forEach(x => el.checked ? T.mark.add(x._k) : T.mark.delete(x._k)); $$('.mkc', tb).forEach(k => k.checked = el.checked); $('#mk').textContent = T.mark.size; return; }
+    const r = T.rows.find(x => x._k === +tr.dataset.k); if (!r) return;
+    if (el.classList.contains('tc')) { r[el.dataset.db] = el.value; sched(); }
+    else if (el.classList.contains('mkc')) { el.checked ? T.mark.add(r._k) : T.mark.delete(r._k); $('#mk').textContent = T.mark.size; }
+  };
+  $$('.ft').forEach(b => b.onclick = () => { T.filt = b.dataset.f; draw(); });
+  $('#tq').oninput = e => { T.q = e.target.value.toLowerCase(); draw(); };
+  $('#bf').onchange = bvDraw; bvDraw();
+  $('#bset').onclick = () => { if (!T.mark.size) return toast('Keine Zeilen markiert', true); const db = $('#bf').value, v = $('#bval').value; T.rows.forEach(r => { if (T.mark.has(r._k)) r[db] = v; }); draw(); sched(); };
+  $('#brm').onclick = () => { if (!T.mark.size) return; T.rows = T.rows.filter(r => !T.mark.has(r._k)); T.mark.clear(); draw(); sched(); };
+  $('#add').onclick = () => { T.rows.push(blank()); T.filt = 'alle'; T.q = ''; $('#tq').value = ''; draw(); $('#tb').scrollTop = 1e9; sched(); };
+  $('#dl').onclick = () => {
+    const q = v => /[;"\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
+    const lines = [S.map(c => c.name).join(';'), ...T.rows.map(r => S.map(c => q(String(r[c.db] ?? ''))).join(';'))];
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\ufeff' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' })); a.download = 'wagen-korrigiert.csv'; a.click();
+  };
+  $('#cancel').onclick = () => { if (confirm('Änderungen verwerfen?')) { TAB = null; location.hash = '#/wagen'; } };
+  $('#apply').onclick = () => run(async () => {
+    const rows = T.rows.filter(r => r._r && (r._r.status === 'neu' || r._r.status === 'geändert')).map(strip);
+    if (!confirm(`${rows.length} Wagen in die Datenbank übernehmen?`)) return;
+    const x = await api('/admin/wagons/apply', { method: 'POST', body: { rows } });
+    TAB = null; toast(`${x.uebernommen} Wagen übernommen`); location.hash = '#/wagen';
+  });
+  draw(); check();
+}

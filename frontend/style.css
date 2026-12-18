@@ -48,3 +48,6 @@ tr.click{cursor:pointer}tr.click:hover{background:#f3f6ff}
 @media(max-width:800px){.two{grid-template-columns:1fr}main{padding:8px}}
 
 input.ov{background:#fff3cd;border-color:#d39e00;font-weight:600}
+
+#tb th{position:sticky;top:0;background:#f0f2f8;z-index:1;white-space:nowrap}#tb td{vertical-align:top;padding:2px 4px}#tb input.tc,#tb select.tc{padding:3px 5px;font-size:13px}.tc.chg{background:#fff3cd;border-color:#d39e00}
+#tb select.tc{min-width:115px}

@@ -58,6 +58,11 @@ def build(train, wagons, locos, name):
             bem[0] = (bem[0] + ', ' if bem[0] else '') + ('(H)' if hart == 'boden' else 'H')
             if w.get('hb_kn'):
                 bem.append(kn(w['hb_kn']))
+        rem = (e.get('bem') or '').strip()
+        if rem:
+            if not bem[0]: bem[0] = rem
+            elif len(bem) > 1: bem[1] += ', ' + rem
+            else: bem.append(rem)
         aw = dict(e.get('abst') or {})
         if not hart: aw.pop('fest', None)
         if w.get('bremsart') != 'lastwechsel': aw.pop('lw', None)

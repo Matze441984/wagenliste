@@ -173,7 +173,7 @@ def bremszettel(c,fill):
     if c_['fehl'] is not None: vals(6,cc=c_['fehl'])
     p.c.setFillColorRGB(1,1,1); p.c.rect(382,842-y2(7)+1,181,ys[7][1]-2,stroke=0,fill=1); p.c.setFillColor(black)
     if W: p.v(470,cy(7),' '.join(W[-1]['n'][:4])+' - '+W[-1]['n'][4],10)
-    for n,val in ((8,c_['n_einl']),(9,c_['n_mehr']),(10,c_['n_D']),(11,c_['n_K']),(12,0),(14,AX),(15,c_['erf_achsen'])): vals(n,val)
+    for n,val in ((8,c_['n_einl']),(9,c_['n_mehr']),(10,c_['n_D']),(11,c_['n_K']),(12,0),(14,c_['AXB']),(15,c_['erf_achsen'])): vals(n,val)
     Lw=int(L+.999); vals(13,Lw,Lk,Lw+(Lk or 0))
     if c_['slow']:
         for xc in (407,532): p.v(xc-14,y1(16)+29,c_['slow'],8)

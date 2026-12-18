@@ -47,7 +47,10 @@ def build(train, wagons, locos, name):
             continue
         lad = float(e.get('lad') or 0)
         tot = float(w['eigengewicht']) + lad
-        bw = wagon_brake(w, lad)
+        bw_std = wagon_brake(w, lad)
+        bwo = e.get('bwo')
+        ueber = bwo not in (None, '')
+        bw = float(bwo) if ueber else bw_std
         sohle = (w.get('sohle') or '') + (', D' if w.get('scheibe') else '')
         bem = [sohle.strip(', ')]
         hart = w.get('hb_art') or ('boden' if w.get('hb_boden') else ('buehne' if w.get('hb_kn') else ''))
@@ -62,7 +65,7 @@ def build(train, wagons, locos, name):
             warn.append(f"Wagennummer {w['nummer']} ungültig")
         ws.append(dict(id=w['id'], nummer=w['nummer'], n=split_n(w['nummer']), gat=w.get('gattung') or '',
                        ax=int(w['achsen']), l=float(w['laenge']), eig=float(w['eigengewicht']), lad=lad,
-                       tot=ru(tot), bw=ru(bw), bem=bem, hb=w.get('hb_kn'), boden=(hart == 'boden'),
+                       tot=ru(tot), bw=ru(bw), bw_std=ru(bw_std), bwo=ueber, gebremst=bw > 0, bem=bem, hb=w.get('hb_kn'), boden=(hart == 'boden'),
                        sohle=w.get('sohle') or '', scheibe=bool(w.get('scheibe')), einl=bool(w.get('einloesig')),
                        vmax=w.get('vmax'), von=e.get('von') or train.get('von') or '', nach=e.get('nach') or train.get('nach') or '',
                        abst=aw, schaden=w.get('offene_schaeden', 0)))
@@ -75,6 +78,14 @@ def build(train, wagons, locos, name):
                            bw=float(bwd.get(bs) or 0)))
     T = sum(w['tot'] for w in ws); BW = sum(w['bw'] for w in ws); AX = sum(w['ax'] for w in ws); L = sum(w['l'] for w in ws)
     LT = sum(ru(l['gew']) for l in ls); LBW = sum(ru(l['bw']) for l in ls); LAX = sum(l['ax'] for l in ls); LL = sum(l['l'] for l in ls)
+    AXB = sum(w['ax'] for w in ws if w['gebremst'])
+    for w in ws:
+        if w['bwo']:
+            warn.append(f"Wagen {fmt_n(w['nummer'])}: Bremsgewicht im Zug überschrieben auf {w['bw']} t (Stammdaten {w['bw_std']} t)")
+    if ws and ws[-1]['bwo'] and not ws[-1]['gebremst']:
+        warn.append("Letzter Wagen hat keine wirksame Bremse – nur zulässig, wenn bauartbedingt nicht anders möglich")
+    if AXB < math.ceil(AX * 9 / 10):
+        warn.append(f"Gebremste Achsen: {AXB}, erforderlich {math.ceil(AX * 9 / 10)}")
     GT, GBW = T + LT, BW + LBW
     vorh = GBW * 100 // GT if GT else 0
     minb = train.get('minbrh')
@@ -91,6 +102,6 @@ def build(train, wagons, locos, name):
         date=date, zug=train.get('zug') or '', name=name, von=train.get('von') or '', bs=bs, minbrh=minb, gg=bool(train.get('gefahrgut')),
         wagons=ws, loks=ls, warn=warn, abst=ab, vorb=vb,
         c=dict(T=T, BW=BW, AX=AX, L=L, LT=LT, LBW=LBW, LAX=LAX, LL=LL, GT=GT, GBW=GBW, vorh=vorh, fehl=fehl,
-               n_einl=sum(1 for w in ws if w['einl']), n_mehr=sum(1 for w in ws if not w['einl']),
-               n_D=sum(1 for w in ws if w['scheibe']), n_K=sum(1 for w in ws if w['sohle'] in ('K', 'LL')),
+               AXB=AXB, n_einl=sum(1 for w in ws if w['einl'] and w['gebremst']), n_mehr=sum(1 for w in ws if not w['einl'] and w['gebremst']),
+               n_D=sum(1 for w in ws if w['scheibe'] and w['gebremst']), n_K=sum(1 for w in ws if w['sohle'] in ('K', 'LL') and w['gebremst']),
                erf_achsen=math.ceil(AX * 9 / 10), slow=min(slow) if slow else None, festhalt=gesamt_festhalt))

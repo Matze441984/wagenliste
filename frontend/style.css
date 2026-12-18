@@ -46,3 +46,5 @@ tr.click{cursor:pointer}tr.click:hover{background:#f3f6ff}
 .login{max-width:340px;margin:12vh auto}
 .two{display:grid;grid-template-columns:minmax(260px,330px) 1fr;gap:12px}
 @media(max-width:800px){.two{grid-template-columns:1fr}main{padding:8px}}
+
+input.ov{background:#fff3cd;border-color:#d39e00;font-weight:600}

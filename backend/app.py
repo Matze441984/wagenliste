@@ -1,0 +1,387 @@
+"""Wagenliste – FastAPI-Backend (PostgreSQL, Login, Wagen/Loks/Schäden/Züge, PDF)."""
+import os, hmac, hashlib, secrets, time, json, base64
+from contextlib import asynccontextmanager
+from typing import Optional
+import psycopg
+from psycopg.rows import dict_row
+from psycopg.types.json import Jsonb
+from psycopg_pool import ConnectionPool
+from fastapi import FastAPI, HTTPException, Request, Response, Depends
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+import calc, forms
+
+DB_URL = os.environ.get('DATABASE_URL', 'postgresql://wagenliste:wagenliste@db:5432/wagenliste')
+SECRET = os.environ.get('SECRET_KEY', '')
+if not SECRET:
+    raise SystemExit('SECRET_KEY fehlt (siehe .env.example)')
+COOKIE_SECURE = os.environ.get('COOKIE_SECURE', '1') == '1'
+FRONT = os.path.join(os.path.dirname(__file__), '..', 'frontend')
+if not os.path.isdir(FRONT):
+    FRONT = os.path.join(os.path.dirname(__file__), 'frontend')
+pool: ConnectionPool
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS users(
+  id serial PRIMARY KEY, username text UNIQUE NOT NULL, name text NOT NULL, pw text NOT NULL,
+  role text NOT NULL DEFAULT 'user', active boolean NOT NULL DEFAULT true);
+CREATE TABLE IF NOT EXISTS wagons(
+  id serial PRIMARY KEY, nummer text UNIQUE NOT NULL, gattung text, achsen int NOT NULL, laenge numeric NOT NULL,
+  eigengewicht numeric NOT NULL, bremsart text NOT NULL DEFAULT 'fest', bw_fest numeric, bw_leer numeric, bw_beladen numeric,
+  bw_max numeric, umstellgewicht numeric, sohle text, scheibe boolean NOT NULL DEFAULT false, hb_kn numeric,
+  hb_boden boolean NOT NULL DEFAULT false, vmax int, einloesig boolean NOT NULL DEFAULT false, bemerkung text,
+  updated_by text, updated_at timestamptz NOT NULL DEFAULT now());
+CREATE TABLE IF NOT EXISTS locos(
+  id serial PRIMARY KEY, nummer text UNIQUE NOT NULL, gewicht numeric NOT NULL, achsen int, laenge numeric,
+  bw jsonb NOT NULL DEFAULT '{}', hb_kn numeric, hb_boden boolean NOT NULL DEFAULT false, bemerkung text,
+  updated_by text, updated_at timestamptz NOT NULL DEFAULT now());
+CREATE TABLE IF NOT EXISTS damages(
+  id serial PRIMARY KEY, wagon_id int NOT NULL REFERENCES wagons(id) ON DELETE CASCADE, text text NOT NULL, code text,
+  status text NOT NULL DEFAULT 'offen', created_by text, created_at timestamptz NOT NULL DEFAULT now(),
+  fixed_by text, fixed_at timestamptz);
+CREATE TABLE IF NOT EXISTS trains(
+  id serial PRIMARY KEY, titel text NOT NULL, data jsonb NOT NULL DEFAULT '{}', updated_by text, updated_at timestamptz NOT NULL DEFAULT now());
+"""
+
+def hash_pw(pw, salt=None):
+    salt = salt or secrets.token_bytes(16)
+    h = hashlib.scrypt(pw.encode(), salt=salt, n=2**14, r=8, p=1)
+    return base64.b64encode(salt).decode() + '$' + base64.b64encode(h).decode()
+
+def check_pw(pw, stored):
+    try:
+        s, h = stored.split('$'); salt = base64.b64decode(s)
+        return hmac.compare_digest(hash_pw(pw, salt), stored)
+    except Exception:
+        return False
+
+def sign(payload: dict) -> str:
+    raw = base64.urlsafe_b64encode(json.dumps(payload).encode()).decode()
+    return raw + '.' + hmac.new(SECRET.encode(), raw.encode(), hashlib.sha256).hexdigest()
+
+def unsign(tok: str):
+    try:
+        raw, sig = tok.rsplit('.', 1)
+        if not hmac.compare_digest(sig, hmac.new(SECRET.encode(), raw.encode(), hashlib.sha256).hexdigest()):
+            return None
+        p = json.loads(base64.urlsafe_b64decode(raw))
+        return p if p.get('exp', 0) > time.time() else None
+    except Exception:
+        return None
+
+@asynccontextmanager
+async def lifespan(app):
+    global pool
+    pool = ConnectionPool(DB_URL, min_size=1, max_size=8, kwargs=dict(row_factory=dict_row), open=True, timeout=30)
+    with pool.connection() as c:
+        c.execute(SCHEMA)
+        if not c.execute('SELECT 1 FROM users LIMIT 1').fetchone():
+            u = os.environ.get('ADMIN_USER', 'admin'); pw = os.environ.get('ADMIN_PASSWORD', '')
+            if not pw:
+                raise SystemExit('ADMIN_PASSWORD fehlt (siehe .env.example)')
+            c.execute("INSERT INTO users(username,name,pw,role) VALUES(%s,%s,%s,'admin')", (u, u, hash_pw(pw)))
+    yield
+    pool.close()
+
+app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None)
+
+def q(sql, args=(), one=False, commit=True):
+    with pool.connection() as c:
+        cur = c.execute(sql, args)
+        if cur.description is None:
+            return None
+        return cur.fetchone() if one else cur.fetchall()
+
+def user(request: Request):
+    p = unsign(request.cookies.get('session', ''))
+    if not p:
+        raise HTTPException(401, 'Nicht angemeldet')
+    u = q('SELECT id,username,name,role,active FROM users WHERE id=%s', (p['uid'],), one=True)
+    if not u or not u['active']:
+        raise HTTPException(401, 'Nicht angemeldet')
+    return u
+
+def admin(u=Depends(user)):
+    if u['role'] != 'admin':
+        raise HTTPException(403, 'Nur Admin')
+    return u
+
+# ---------- Auth ----------
+class Login(BaseModel):
+    username: str; password: str
+
+_fails = {}
+@app.post('/api/login')
+def login(b: Login, response: Response, request: Request):
+    ip = request.client.host if request.client else '?'
+    f = [t for t in _fails.get(ip, []) if t > time.time() - 300]
+    if len(f) >= 10:
+        raise HTTPException(429, 'Zu viele Versuche, bitte 5 Minuten warten')
+    u = q('SELECT * FROM users WHERE lower(username)=lower(%s)', (b.username,), one=True)
+    if not u or not u['active'] or not check_pw(b.password, u['pw']):
+        _fails[ip] = f + [time.time()]
+        raise HTTPException(401, 'Benutzername oder Passwort falsch')
+    response.set_cookie('session', sign(dict(uid=u['id'], exp=time.time() + 30 * 86400)), max_age=30 * 86400,
+                        httponly=True, samesite='lax', secure=COOKIE_SECURE)
+    return dict(id=u['id'], username=u['username'], name=u['name'], role=u['role'])
+
+@app.post('/api/logout')
+def logout(response: Response):
+    response.delete_cookie('session'); return {}
+
+@app.get('/api/me')
+def me(u=Depends(user)):
+    return u
+
+class PwChange(BaseModel):
+    old: str; new: str
+
+@app.post('/api/me/password')
+def change_pw(b: PwChange, u=Depends(user)):
+    row = q('SELECT pw FROM users WHERE id=%s', (u['id'],), one=True)
+    if not check_pw(b.old, row['pw']):
+        raise HTTPException(400, 'Altes Passwort falsch')
+    if len(b.new) < 8:
+        raise HTTPException(400, 'Neues Passwort: mindestens 8 Zeichen')
+    q('UPDATE users SET pw=%s WHERE id=%s', (hash_pw(b.new), u['id'])); return {}
+
+class NameChange(BaseModel):
+    name: str
+
+@app.put('/api/me')
+def change_name(b: NameChange, u=Depends(user)):
+    if not b.name.strip(): raise HTTPException(400, 'Name fehlt')
+    q('UPDATE users SET name=%s WHERE id=%s', (b.name.strip(), u['id'])); return {}
+
+class NewUser(BaseModel):
+    username: str; name: str; password: str; role: str = 'user'
+
+@app.get('/api/users')
+def users(a=Depends(admin)):
+    return q('SELECT id,username,name,role,active FROM users ORDER BY username')
+
+@app.post('/api/users')
+def new_user(b: NewUser, a=Depends(admin)):
+    if len(b.password) < 8: raise HTTPException(400, 'Passwort: mindestens 8 Zeichen')
+    if b.role not in ('admin', 'user'): raise HTTPException(400, 'Rolle ungültig')
+    try:
+        return q('INSERT INTO users(username,name,pw,role) VALUES(%s,%s,%s,%s) RETURNING id', (b.username.strip(), b.name.strip(), hash_pw(b.password), b.role), one=True)
+    except psycopg.errors.UniqueViolation:
+        raise HTTPException(400, 'Benutzername existiert schon')
+
+class UserPatch(BaseModel):
+    name: Optional[str] = None; role: Optional[str] = None; active: Optional[bool] = None; password: Optional[str] = None
+
+@app.put('/api/users/{uid}')
+def patch_user(uid: int, b: UserPatch, a=Depends(admin)):
+    if uid == a['id'] and (b.active is False or (b.role and b.role != 'admin')):
+        raise HTTPException(400, 'Eigenes Konto nicht sperren/herabstufen')
+    if b.name is not None: q('UPDATE users SET name=%s WHERE id=%s', (b.name, uid))
+    if b.role in ('admin', 'user'): q('UPDATE users SET role=%s WHERE id=%s', (b.role, uid))
+    if b.active is not None: q('UPDATE users SET active=%s WHERE id=%s', (b.active, uid))
+    if b.password:
+        if len(b.password) < 8: raise HTTPException(400, 'Passwort: mindestens 8 Zeichen')
+        q('UPDATE users SET pw=%s WHERE id=%s', (hash_pw(b.password), uid))
+    return {}
+
+# ---------- Wagen ----------
+class Wagon(BaseModel):
+    nummer: str; gattung: Optional[str] = ''; achsen: int; laenge: float; eigengewicht: float
+    bremsart: str = 'fest'; bw_fest: Optional[float] = None; bw_leer: Optional[float] = None; bw_beladen: Optional[float] = None
+    bw_max: Optional[float] = None; umstellgewicht: Optional[float] = None; sohle: Optional[str] = ''; scheibe: bool = False
+    hb_kn: Optional[float] = None; hb_boden: bool = False; vmax: Optional[int] = None; einloesig: bool = False; bemerkung: Optional[str] = ''
+
+WCOLS = ['nummer', 'gattung', 'achsen', 'laenge', 'eigengewicht', 'bremsart', 'bw_fest', 'bw_leer', 'bw_beladen', 'bw_max', 'umstellgewicht',
+         'sohle', 'scheibe', 'hb_kn', 'hb_boden', 'vmax', 'einloesig', 'bemerkung']
+
+def clean_num(n):
+    d = calc.digits(n)
+    if len(d) != 12:
+        raise HTTPException(400, 'Wagennummer muss 12 Ziffern haben')
+    if not calc.check_ok(d):
+        raise HTTPException(400, 'Wagennummer ungültig (Selbstkontrollziffer stimmt nicht)')
+    return d
+
+def check_wagon(b: Wagon):
+    if b.bremsart not in ('fest', 'lastwechsel', 'automatisch'): raise HTTPException(400, 'Bremsart ungültig')
+    if b.bremsart == 'fest' and b.bw_fest is None: raise HTTPException(400, 'Bremsgewicht fehlt')
+    if b.bremsart == 'lastwechsel' and (b.bw_leer is None or b.bw_beladen is None or b.umstellgewicht is None):
+        raise HTTPException(400, 'Lastwechsel: Bremsgewicht leer, beladen und Umstellgewicht angeben')
+    if b.bremsart == 'automatisch' and b.bw_max is None: raise HTTPException(400, 'Maximales Bremsgewicht fehlt')
+    if b.sohle not in ('', None, 'LL', 'K', 'GG'): raise HTTPException(400, 'Bremssohle ungültig')
+
+WSEL = """SELECT w.*, (SELECT count(*) FROM damages d WHERE d.wagon_id=w.id AND d.status='offen')::int AS offene_schaeden FROM wagons w"""
+
+@app.get('/api/wagons')
+def wagons(search: str = '', u=Depends(user)):
+    s = calc.digits(search) if calc.digits(search) else search
+    if search:
+        return q(WSEL + ' WHERE nummer LIKE %s OR gattung ILIKE %s ORDER BY nummer LIMIT 500', ('%' + s + '%', '%' + search + '%'))
+    return q(WSEL + ' ORDER BY nummer LIMIT 2000')
+
+@app.get('/api/wagons/{wid}')
+def wagon(wid: int, u=Depends(user)):
+    w = q(WSEL + ' WHERE w.id=%s', (wid,), one=True)
+    if not w: raise HTTPException(404, 'Nicht gefunden')
+    return w
+
+@app.post('/api/wagons')
+def wagon_new(b: Wagon, u=Depends(user)):
+    check_wagon(b); b.nummer = clean_num(b.nummer)
+    vals = [getattr(b, c) for c in WCOLS]
+    try:
+        return q(f"INSERT INTO wagons({','.join(WCOLS)},updated_by) VALUES({','.join(['%s'] * (len(WCOLS) + 1))}) RETURNING id", vals + [u['name']], one=True)
+    except psycopg.errors.UniqueViolation:
+        raise HTTPException(400, 'Wagen existiert schon')
+
+@app.put('/api/wagons/{wid}')
+def wagon_put(wid: int, b: Wagon, u=Depends(user)):
+    check_wagon(b); b.nummer = clean_num(b.nummer)
+    try:
+        q(f"UPDATE wagons SET {','.join(c + '=%s' for c in WCOLS)},updated_by=%s,updated_at=now() WHERE id=%s", [getattr(b, c) for c in WCOLS] + [u['name'], wid])
+    except psycopg.errors.UniqueViolation:
+        raise HTTPException(400, 'Wagennummer existiert schon')
+    return {}
+
+@app.delete('/api/wagons/{wid}')
+def wagon_del(wid: int, a=Depends(admin)):
+    q('DELETE FROM wagons WHERE id=%s', (wid,)); return {}
+
+# ---------- Loks ----------
+class Loco(BaseModel):
+    nummer: str; gewicht: float; achsen: Optional[int] = None; laenge: Optional[float] = None; bw: dict = {}
+    hb_kn: Optional[float] = None; hb_boden: bool = False; bemerkung: Optional[str] = ''
+
+def loco_num(n):
+    d = calc.digits(n)
+    if len(d) != 12 or not calc.check_ok(d):
+        raise HTTPException(400, 'Fahrzeugnummer ungültig (12 Ziffern, Selbstkontrollziffer)')
+    return d
+
+@app.get('/api/locos')
+def locos(u=Depends(user)):
+    return q('SELECT * FROM locos ORDER BY nummer')
+
+@app.post('/api/locos')
+def loco_new(b: Loco, u=Depends(user)):
+    n = loco_num(b.nummer)
+    try:
+        return q('INSERT INTO locos(nummer,gewicht,achsen,laenge,bw,hb_kn,hb_boden,bemerkung,updated_by) VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id',
+                 (n, b.gewicht, b.achsen, b.laenge, Jsonb(b.bw), b.hb_kn, b.hb_boden, b.bemerkung, u['name']), one=True)
+    except psycopg.errors.UniqueViolation:
+        raise HTTPException(400, 'Lok existiert schon')
+
+@app.put('/api/locos/{lid}')
+def loco_put(lid: int, b: Loco, u=Depends(user)):
+    n = loco_num(b.nummer)
+    q('UPDATE locos SET nummer=%s,gewicht=%s,achsen=%s,laenge=%s,bw=%s,hb_kn=%s,hb_boden=%s,bemerkung=%s,updated_by=%s,updated_at=now() WHERE id=%s',
+      (n, b.gewicht, b.achsen, b.laenge, Jsonb(b.bw), b.hb_kn, b.hb_boden, b.bemerkung, u['name'], lid)); return {}
+
+@app.delete('/api/locos/{lid}')
+def loco_del(lid: int, a=Depends(admin)):
+    q('DELETE FROM locos WHERE id=%s', (lid,)); return {}
+
+# ---------- Schäden ----------
+class Damage(BaseModel):
+    text: str; code: Optional[str] = None
+
+@app.get('/api/wagons/{wid}/damages')
+def damages(wid: int, u=Depends(user)):
+    return q('SELECT * FROM damages WHERE wagon_id=%s ORDER BY (status=\'offen\') DESC, created_at DESC', (wid,))
+
+@app.post('/api/wagons/{wid}/damages')
+def damage_new(wid: int, b: Damage, u=Depends(user)):
+    if not b.text.strip(): raise HTTPException(400, 'Text fehlt')
+    return q('INSERT INTO damages(wagon_id,text,code,created_by) VALUES(%s,%s,%s,%s) RETURNING id', (wid, b.text.strip(), b.code, u['name']), one=True)
+
+class DamageStatus(BaseModel):
+    status: str
+
+@app.put('/api/damages/{did}')
+def damage_status(did: int, b: DamageStatus, u=Depends(user)):
+    if b.status == 'behoben':
+        q("UPDATE damages SET status='behoben',fixed_by=%s,fixed_at=now() WHERE id=%s", (u['name'], did))
+    else:
+        q("UPDATE damages SET status='offen',fixed_by=NULL,fixed_at=NULL WHERE id=%s", (did,))
+    return {}
+
+@app.delete('/api/damages/{did}')
+def damage_del(did: int, a=Depends(admin)):
+    q('DELETE FROM damages WHERE id=%s', (did,)); return {}
+
+# ---------- Züge ----------
+class Train(BaseModel):
+    titel: str; data: dict
+
+@app.get('/api/trains')
+def trains(u=Depends(user)):
+    return q("SELECT id,titel,updated_by,updated_at,data->>'datum' AS datum,jsonb_array_length(COALESCE(data->'wagons','[]')) AS n FROM trains ORDER BY updated_at DESC LIMIT 200")
+
+@app.get('/api/trains/{tid}')
+def train(tid: int, u=Depends(user)):
+    t = q('SELECT * FROM trains WHERE id=%s', (tid,), one=True)
+    if not t: raise HTTPException(404, 'Nicht gefunden')
+    return t
+
+@app.post('/api/trains')
+def train_new(b: Train, u=Depends(user)):
+    return q('INSERT INTO trains(titel,data,updated_by) VALUES(%s,%s,%s) RETURNING id', (b.titel, Jsonb(b.data), u['name']), one=True)
+
+@app.put('/api/trains/{tid}')
+def train_put(tid: int, b: Train, u=Depends(user)):
+    q('UPDATE trains SET titel=%s,data=%s,updated_by=%s,updated_at=now() WHERE id=%s', (b.titel, Jsonb(b.data), u['name'], tid)); return {}
+
+@app.post('/api/trains/{tid}/copy')
+def train_copy(tid: int, u=Depends(user)):
+    t = train(tid, u)
+    d = dict(t['data']); d['datum'] = ''; d['vorb'] = {}; d['abst'] = {}
+    d['wagons'] = [dict(e, abst={}) for e in d.get('wagons', [])]
+    return q('INSERT INTO trains(titel,data,updated_by) VALUES(%s,%s,%s) RETURNING id', (t['titel'] + ' (Kopie)', Jsonb(d), u['name']), one=True)
+
+@app.delete('/api/trains/{tid}')
+def train_del(tid: int, u=Depends(user)):
+    q('DELETE FROM trains WHERE id=%s', (tid,)); return {}
+
+def calc_train(t, u):
+    ids = [e['id'] for e in t['data'].get('wagons', [])]
+    ws = {w['id']: w for w in (q(WSEL + ' WHERE w.id = ANY(%s)', (ids,)) if ids else [])}
+    lids = [e['id'] for e in t['data'].get('loks', [])]
+    ls = {l['id']: l for l in (q('SELECT * FROM locos WHERE id = ANY(%s)', (lids,)) if lids else [])}
+    return calc.build(t['data'], ws, ls, t['data'].get('name') or u['name'])
+
+def _num(o):
+    import decimal
+    if isinstance(o, dict): return {k: _num(v) for k, v in o.items()}
+    if isinstance(o, list): return [_num(v) for v in o]
+    if isinstance(o, decimal.Decimal): return float(o)
+    return o
+
+@app.get('/api/trains/{tid}/calc')
+def train_calc(tid: int, u=Depends(user)):
+    d = calc_train(train(tid, u), u)
+    d['damage_warn'] = [f"{w['nummer']}: {w['schaden']} offene(r) Schaden" for w in d['wagons'] if w['schaden']]
+    return _num(d)
+
+KINDS = {'wagenliste': 'Wagenliste', 'bremszettel': 'Bremszettel', 'abstellung': 'Meldezettel Abstellung', 'zugvorbereitung': 'Meldezettel Zugvorbereitung'}
+
+@app.get('/api/trains/{tid}/pdf/{kind}')
+def train_pdf(tid: int, kind: str, u=Depends(user)):
+    t = train(tid, u)
+    kinds = list(KINDS) if kind == 'alle' else [kind]
+    if any(k not in KINDS for k in kinds): raise HTTPException(404, 'Unbekannter Vordruck')
+    d = _num(calc_train(t, u))
+    pdf = forms.render(d, kinds)
+    fn = f"{'Alle Vordrucke' if kind == 'alle' else KINDS[kind]} Zug {d['zug'] or t['id']}.pdf".replace('/', '-')
+    return Response(pdf, media_type='application/pdf', headers={'Content-Disposition': f'inline; filename="{fn}"'})
+
+@app.get('/healthz')
+def health():
+    return {'ok': True}
+
+# ---------- Frontend ----------
+@app.get('/')
+def index():
+    return FileResponse(os.path.join(FRONT, 'index.html'), headers={'Cache-Control': 'no-cache'})
+
+app.mount('/', StaticFiles(directory=FRONT), name='static')

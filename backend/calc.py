@@ -1,0 +1,91 @@
+"""Berechnungen für Wagenzug / Bremszettel (reine Funktionen, ohne DB)."""
+import math
+
+def ru(x):
+    return int(x + 0.5)
+
+def check_ok(num: str) -> bool:
+    """UIC-Selbstkontrollziffer (12-stellige Fahrzeugnummer)."""
+    d = ''.join(ch for ch in str(num) if ch.isdigit())
+    if len(d) != 12:
+        return False
+    s = sum(sum(int(c) for c in str(int(ch) * (2 if i % 2 == 0 else 1))) for i, ch in enumerate(d[:11]))
+    return (10 - s % 10) % 10 == int(d[11])
+
+def digits(num):
+    return ''.join(ch for ch in str(num) if ch.isdigit())
+
+def split_n(num):
+    d = digits(num)
+    return [d[0:2], d[2:4], d[4:8], d[8:11], d[11:12]]
+
+def fmt_n(num):
+    g = split_n(num)
+    return f"{g[0]} {g[1]} {g[2]} {g[3]}-{g[4]}"
+
+def wagon_brake(w, lad):
+    total = float(w['eigengewicht']) + lad
+    art = w.get('bremsart') or 'fest'
+    if art == 'lastwechsel':
+        u = float(w.get('umstellgewicht') or 0)
+        return float(w.get('bw_leer') or 0) if u > total else float(w.get('bw_beladen') or 0)
+    if art == 'automatisch':
+        return min(total, float(w.get('bw_max') or 0))
+    return float(w.get('bw_fest') or 0)
+
+def kn(x):
+    return f"{float(x):.1f}".replace('.', ',').rstrip('0').rstrip(',') + ' kN'
+
+def build(train, wagons, locos, name):
+    """train: JSON aus DB; wagons/locos: dict id->Zeile. Liefert D für forms.render."""
+    ws, warn = [], []
+    bs = train.get('bremsstellung') or 'P'
+    for e in train.get('wagons', []):
+        w = wagons.get(e['id'])
+        if not w:
+            warn.append(f"Wagen id {e['id']} nicht mehr in der Datenbank")
+            continue
+        lad = float(e.get('lad') or 0)
+        tot = float(w['eigengewicht']) + lad
+        bw = wagon_brake(w, lad)
+        sohle = (w.get('sohle') or '') + (', D' if w.get('scheibe') else '')
+        bem = [sohle.strip(', ')]
+        if w.get('hb_kn'):
+            bem[0] = (bem[0] + ', ' if bem[0] else '') + ('(H)' if w.get('hb_boden') else 'H')
+            bem.append(kn(w['hb_kn']))
+        if not check_ok(w['nummer']):
+            warn.append(f"Wagennummer {w['nummer']} ungültig")
+        ws.append(dict(id=w['id'], nummer=w['nummer'], n=split_n(w['nummer']), gat=w.get('gattung') or '',
+                       ax=int(w['achsen']), l=float(w['laenge']), eig=float(w['eigengewicht']), lad=lad,
+                       tot=ru(tot), bw=ru(bw), bem=bem, hb=w.get('hb_kn'), boden=bool(w.get('hb_boden')),
+                       sohle=w.get('sohle') or '', scheibe=bool(w.get('scheibe')), einl=bool(w.get('einloesig')),
+                       vmax=w.get('vmax'), von=e.get('von') or train.get('von') or '', nach=e.get('nach') or train.get('nach') or '',
+                       abst=e.get('abst') or {}, schaden=w.get('offene_schaeden', 0)))
+    ls = []
+    for e in train.get('loks', []):
+        l = locos.get(e['id'])
+        if l:
+            bwd = l.get('bw') or {}
+            ls.append(dict(nummer=l['nummer'], gew=float(l['gewicht']), ax=int(l.get('achsen') or 0), l=float(l.get('laenge') or 0),
+                           bw=float(bwd.get(bs) or 0)))
+    T = sum(w['tot'] for w in ws); BW = sum(w['bw'] for w in ws); AX = sum(w['ax'] for w in ws); L = sum(w['l'] for w in ws)
+    LT = sum(ru(l['gew']) for l in ls); LBW = sum(ru(l['bw']) for l in ls); LAX = sum(l['ax'] for l in ls); LL = sum(l['l'] for l in ls)
+    GT, GBW = T + LT, BW + LBW
+    vorh = GBW * 100 // GT if GT else 0
+    minb = train.get('minbrh')
+    fehl = max(0, int(minb) - vorh) if minb not in (None, '') else None
+    if fehl:
+        warn.append(f"Bremshundertstel fehlen: {fehl} (vorhanden {vorh}, erforderlich {minb})")
+    slow = [w['vmax'] for w in ws if w['vmax'] and train.get('vmax') and int(w['vmax']) < int(train['vmax'])]
+    ab = train.get('abst') or {}
+    vb = train.get('vorb') or {}
+    dt = train.get('datum') or ''
+    date = '.'.join(reversed(dt.split('-'))) if dt.count('-') == 2 else dt
+    gesamt_festhalt = sum(float(w['hb'] or 0) for w in ws)
+    return dict(
+        date=date, zug=train.get('zug') or '', name=name, von=train.get('von') or '', bs=bs, minbrh=minb, gg=bool(train.get('gefahrgut')),
+        wagons=ws, loks=ls, warn=warn, abst=ab, vorb=vb,
+        c=dict(T=T, BW=BW, AX=AX, L=L, LT=LT, LBW=LBW, LAX=LAX, LL=LL, GT=GT, GBW=GBW, vorh=vorh, fehl=fehl,
+               n_einl=sum(1 for w in ws if w['einl']), n_mehr=sum(1 for w in ws if not w['einl']),
+               n_D=sum(1 for w in ws if w['scheibe']), n_K=sum(1 for w in ws if w['sohle'] in ('K', 'LL')),
+               erf_achsen=math.ceil(AX * 9 / 10), slow=min(slow) if slow else None, festhalt=gesamt_festhalt))

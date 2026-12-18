@@ -1,0 +1,35 @@
+name: Deploy (manuell)
+
+on:
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: "Branch, der auf den Server ausgerollt wird"
+        required: true
+        default: main
+
+concurrency: deploy
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: SSH vorbereiten
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+      - name: Auf Server ausrollen
+        env:
+          BRANCH: ${{ inputs.branch }}
+          HOST: ${{ secrets.DEPLOY_HOST }}
+          PORT: ${{ secrets.DEPLOY_PORT }}
+          USER_: ${{ secrets.DEPLOY_USER }}
+        run: |
+          # Der Schlüssel auf dem Server ist auf deploy.sh beschränkt; der Branch wird als Argument übergeben.
+          ssh -i ~/.ssh/deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+              -p "${PORT:-22}" "${USER_}@${HOST}" "$BRANCH"

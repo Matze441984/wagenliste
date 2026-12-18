@@ -262,7 +262,7 @@ def wagons_csv(a=Depends(admin)):
                        headers={'Content-Disposition': 'attachment; filename="wagen.csv"'})
 
 class WagonImport(BaseModel):
-    csv: str; apply: bool = False
+    csv: str; apply: bool = False; zeilen: Optional[list[int]] = None
 
 def _same(a, b):
     if a in (None, '') and b in (None, ''): return True
@@ -318,24 +318,23 @@ def wagons_import(b: WagonImport, a=Depends(admin)):
                 ch = [c for c in WCOLS if c not in ('hb_boden',) and not _same(old.get(c) if c != 'hb_art' else (old.get('hb_art') or ('boden' if old.get('hb_boden') else ('buehne' if old.get('hb_kn') else ''))), final[c])]
                 item['aenderungen'] = [f"{c}: {old.get(c) if old.get(c) is not None else '–'} → {final[c] if final[c] not in (None, '') else '–'}" for c in ch]
                 item['status'] = 'geändert' if ch else 'unverändert'
-                if ch: todo.append(('u', old['id'], final))
+                if ch: todo.append(('u', old['id'], final, ln))
             else:
-                item['status'] = 'neu'; todo.append(('i', None, final))
+                item['status'] = 'neu'; todo.append(('i', None, final, ln))
         except ValueError as e:
-            item['fehler'] = str(e)
+            item['fehler'] = str(e); item['roh'] = row
         res.append(item)
     cnt = {k: sum(1 for r in res if r['status'] == k) for k in ('neu', 'geändert', 'unverändert', 'fehler')}
-    out = {'zeilen': res, 'anzahl': cnt, 'ignorierte_spalten': ignored, 'angewendet': False}
+    out = {'zeilen': res, 'anzahl': cnt, 'ignorierte_spalten': ignored, 'kopf': heads, 'angewendet': False, 'importiert': 0}
     if b.apply:
-        if cnt['fehler']:
-            raise HTTPException(400, f"{cnt['fehler']} Zeile(n) mit Fehlern – es wurde nichts importiert")
+        sel = [t for t in todo if b.zeilen is None or t[3] in b.zeilen]
         with pool.connection() as c:
-            for kind, wid, f in todo:
+            for kind, wid, f, _ in sel:
                 if kind == 'i':
                     c.execute(f"INSERT INTO wagons({','.join(WCOLS)},updated_by) VALUES({','.join(['%s'] * (len(WCOLS) + 1))})", [f[k] for k in WCOLS] + [a['name'] + ' (CSV)'])
                 else:
                     c.execute(f"UPDATE wagons SET {','.join(k + '=%s' for k in WCOLS)},updated_by=%s,updated_at=now() WHERE id=%s", [f[k] for k in WCOLS] + [a['name'] + ' (CSV)', wid])
-        out['angewendet'] = True
+        out['angewendet'] = True; out['importiert'] = len(sel)
     return out
 
 # ---------- Loks ----------

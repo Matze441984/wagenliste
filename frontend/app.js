@@ -104,15 +104,34 @@ async function wagonsView(app) {
       try { text = new TextDecoder('utf-8', { fatal: true }).decode(buf); } catch { text = new TextDecoder('windows-1252').decode(buf); }
       run(async () => {
         const r = await api('/admin/wagons/import', { method: 'POST', body: { csv: text, apply: false } });
-        const c = r.anzahl, bad = c['fehler'] > 0;
-        const rows = r.zeilen.filter(z => z.status !== 'unverändert');
-        const el = modal(`<h2>CSV-Import: Vorschau</h2><p><b>${c['neu']}</b> neu · <b>${c['geändert']}</b> geändert · ${c['unverändert']} unverändert · <b class="${bad ? 'err' : ''}">${c['fehler']}</b> Fehler</p>
+        const c = r.anzahl, Z = r.zeilen.filter(z => z.status !== 'unverändert'), sel = new Set(Z.filter(z => z.status === 'neu' || z.status === 'geändert').map(z => z.zeile));
+        let filt = 'alle';
+        const el = modal(`<h2>CSV-Import: Vorschau</h2><p><b>${c['neu']}</b> neu · <b>${c['geändert']}</b> geändert · ${c['unverändert']} unverändert · <b class="${c['fehler'] ? 'err' : ''}">${c['fehler']}</b> Fehler</p>
           ${r.ignorierte_spalten.length ? `<div class="warn">Unbekannte Spalten werden ignoriert: ${esc(r.ignorierte_spalten.join(', '))}</div>` : ''}
-          <div class="tablew" style="max-height:50vh;overflow:auto">${rows.length ? `<table><tr><th>Zeile</th><th>Wagen</th><th>Status</th><th>Details</th></tr>${rows.map(z => `<tr><td>${z.zeile}</td><td>${esc(z.nummer)}</td><td><span class="badge ${z.status === 'fehler' ? 'red' : 'ok'}">${z.status}</span></td><td>${z.fehler ? `<span class="err">${esc(z.fehler)}</span>` : esc(z.aenderungen.join(' · ')) || '(neuer Wagen)'}</td></tr>`).join('')}</table>` : '<p class="muted">Keine Änderungen.</p>'}</div>
-          <p class="muted">Es werden keine Wagen gelöscht und keine Schäden verändert. Bei Fehlern wird nichts importiert.</p>
-          <div class="row">${!bad && (c['neu'] || c['geändert']) ? '<button id="go">Import durchführen</button>' : ''}<button class="sec" id="cl">Abbrechen</button></div>`, true);
+          <div class="row" id="tabs" style="margin-bottom:8px">${[['alle', 'Alle'], ['neu', 'Neu'], ['geändert', 'Geändert'], ['fehler', 'Fehler']].map(([k, l]) => `<button class="sec sm" data-f="${k}">${l}</button>`).join('')}</div>
+          <div class="tablew" style="max-height:48vh;overflow:auto" id="pv"></div>
+          <p class="muted">Es werden keine Wagen gelöscht und keine Schäden verändert. Fehlerzeilen werden nie importiert; häkchenlose Zeilen auch nicht.</p>
+          <div class="row"><button id="go"></button>${c['fehler'] ? '<button class="sec" id="errcsv">Fehlerzeilen als CSV laden</button>' : ''}<button class="sec" id="cl">Abbrechen</button></div>`, true);
+        const draw = () => {
+          const rows = Z.filter(z => filt === 'alle' || z.status === filt);
+          $('#pv').innerHTML = rows.length ? `<table><tr><th></th><th>Zeile</th><th>Wagen</th><th>Status</th><th>Details</th></tr>${rows.map(z => {
+            const ok = z.status === 'neu' || z.status === 'geändert';
+            const det = z.fehler ? `<span class="err">${esc(z.fehler)}</span><div class="muted">${esc((z.roh || []).map((v, i) => v.trim() ? (r.kopf[i] || '?') + ': ' + v.trim() : '').filter(Boolean).join(' · '))}</div>` : (esc(z.aenderungen.join(' · ')) || '(neuer Wagen)');
+            return `<tr><td>${ok ? `<input type="checkbox" class="pk" data-z="${z.zeile}" ${sel.has(z.zeile) ? 'checked' : ''}>` : ''}</td><td>${z.zeile}</td><td>${esc(z.nummer)}</td><td><span class="badge ${z.status === 'fehler' ? 'red' : 'ok'}">${z.status}</span></td><td>${det}</td></tr>`;
+          }).join('')}</table>` : '<p class="muted">Keine Zeilen.</p>';
+          $$('.pk', el).forEach(k => k.onchange = () => { k.checked ? sel.add(+k.dataset.z) : sel.delete(+k.dataset.z); upd(); });
+          $$('#tabs button', el).forEach(bt => bt.classList.toggle('sec', bt.dataset.f !== filt));
+        };
+        const upd = () => { const g = $('#go'); g.textContent = `${sel.size} Wagen importieren`; g.disabled = !sel.size; };
+        $$('#tabs button', el).forEach(bt => bt.onclick = () => { filt = bt.dataset.f; draw(); });
         $('#cl').onclick = closeModal;
-        if ($('#go')) $('#go').onclick = () => run(async () => { await api('/admin/wagons/import', { method: 'POST', body: { csv: text, apply: true } }); closeModal(); toast(`Import fertig: ${c['neu']} neu, ${c['geändert']} geändert`); load(); });
+        if ($('#errcsv')) $('#errcsv').onclick = () => {
+          const q = v => /[;"\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
+          const lines = [[...r.kopf, 'Fehler'].map(q).join(';'), ...r.zeilen.filter(z => z.status === 'fehler').map(z => [...r.kopf.map((_, i) => (z.roh || [])[i] || ''), z.fehler].map(q).join(';'))];
+          const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\ufeff' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' })); a.download = 'wagen-fehler.csv'; a.click();
+        };
+        $('#go').onclick = () => run(async () => { const x = await api('/admin/wagons/import', { method: 'POST', body: { csv: text, apply: true, zeilen: [...sel] } }); closeModal(); toast(`${x.importiert} Wagen importiert`); load(); });
+        draw(); upd();
       });
     };
   }

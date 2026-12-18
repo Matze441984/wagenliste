@@ -221,6 +221,14 @@ def abstellung(c,fill):
     for i,rw in enumerate(rows[:10]): num(205,cw,y0+i*rh+17,rw['n'])
 
 def zugvorbereitung(c,fill):
+    # Seite füllen: Inhalt (x 52..543, y 118..~795) vergrößern und mittig setzen
+    c.setPageSize(A4); w,H=A4
+    s=1.09; cw,ch=491*s,677*s; x0=(w-cw)/2; y0=(H-ch)/2
+    c.saveState(); c.translate(x0-52*s, H-y0-s*H+118*s); c.scale(s,s)
+    _zv(c,fill)
+    c.restoreState()
+
+def _zv(c,fill):
     c.setPageSize(A4); w,H=A4; p=P(c,H); mark(p,H,fill)
     p.rect(52,118,491,626,1)
     p.rect(62,135,471,85)

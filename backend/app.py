@@ -7,10 +7,10 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 from psycopg_pool import ConnectionPool
 from fastapi import FastAPI, HTTPException, Request, Response, Depends
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response as RawResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
-import calc, forms
+import calc, forms, wagon_csv
 
 DB_URL = os.environ.get('DATABASE_URL', 'postgresql://wagenliste:wagenliste@db:5432/wagenliste')
 SECRET = os.environ.get('SECRET_KEY', '')
@@ -253,6 +253,90 @@ def wagon_put(wid: int, b: Wagon, u=Depends(user)):
 @app.delete('/api/wagons/{wid}')
 def wagon_del(wid: int, a=Depends(admin)):
     q('DELETE FROM wagons WHERE id=%s', (wid,)); return {}
+
+# ---------- CSV Import/Export der Wagen (nur Admin) ----------
+@app.get('/api/admin/wagons.csv')
+def wagons_csv(a=Depends(admin)):
+    rows = q('SELECT * FROM wagons ORDER BY nummer')
+    return RawResponse(wagon_csv.to_csv(rows).encode('utf-8'), media_type='text/csv; charset=utf-8',
+                       headers={'Content-Disposition': 'attachment; filename="wagen.csv"'})
+
+class WagonImport(BaseModel):
+    csv: str; apply: bool = False
+
+def _same(a, b):
+    if a in (None, '') and b in (None, ''): return True
+    try: return abs(float(a) - float(b)) < 1e-9
+    except (TypeError, ValueError): return a == b
+
+@app.post('/api/admin/wagons/import')
+def wagons_import(b: WagonImport, a=Depends(admin)):
+    try:
+        heads, rows = wagon_csv.read_table(b.csv)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    idx, ignored = {}, []
+    for i, h in enumerate(heads):
+        m = wagon_csv.BY_NAME.get(h.lower())
+        if m: idx[m[0]] = (i, m[1])
+        elif h: ignored.append(h)
+    if 'nummer' not in idx:
+        raise HTTPException(400, 'Spalte „Wagennummer" fehlt')
+    existing = {r['nummer']: r for r in q('SELECT * FROM wagons')}
+    res, seen, todo = [], set(), []
+    for ln, row in enumerate(rows, start=2):
+        raw = lambda db: (row[idx[db][0]] if db in idx and idx[db][0] < len(row) else '')
+        item = {'zeile': ln, 'nummer': raw('nummer').strip(), 'status': 'fehler', 'aenderungen': [], 'fehler': ''}
+        try:
+            nr = calc.digits(raw('nummer'))
+            if len(nr) != 12 or not calc.check_ok(nr):
+                raise ValueError('Wagennummer ungültig (12 Ziffern mit korrekter Prüfziffer)')
+            if nr in seen: raise ValueError('Wagennummer kommt in der Datei mehrfach vor')
+            seen.add(nr); item['nummer'] = calc.fmt_n(nr)
+            old = existing.get(nr)
+            vals = {c: (old.get(c) if old else None) for c in WCOLS}
+            if old and not vals.get('hb_art'):
+                vals['hb_art'] = 'boden' if old.get('hb_boden') else ('buehne' if old.get('hb_kn') else '')
+            if not old:
+                vals.update(gattung='', bremsart=None, hb_boden=False, scheibe=False, einloesig=False, sohle='', hb_art='', bemerkung='')
+            for db, (i, t) in idx.items():
+                if db == 'nummer': continue
+                vals[db] = wagon_csv.convert(db, t, raw(db))
+            vals['nummer'] = nr
+            for k in wagon_csv.REQUIRED:
+                if vals.get(k) in (None, ''):
+                    raise ValueError(f'Pflichtfeld fehlt: {k}')
+            try:
+                w = Wagon(**{k: v for k, v in vals.items() if k in Wagon.model_fields})
+            except Exception as e:
+                er = e.errors()[0] if hasattr(e, 'errors') else {}
+                raise ValueError(f"Ungültiger Wert in {'.'.join(map(str, er.get('loc', ())))}: {er.get('msg', e)}")
+            try: check_wagon(w)
+            except HTTPException as e: raise ValueError(e.detail)
+            final = {c: getattr(w, c) for c in WCOLS}
+            if old:
+                ch = [c for c in WCOLS if c not in ('hb_boden',) and not _same(old.get(c) if c != 'hb_art' else (old.get('hb_art') or ('boden' if old.get('hb_boden') else ('buehne' if old.get('hb_kn') else ''))), final[c])]
+                item['aenderungen'] = [f"{c}: {old.get(c) if old.get(c) is not None else '–'} → {final[c] if final[c] not in (None, '') else '–'}" for c in ch]
+                item['status'] = 'geändert' if ch else 'unverändert'
+                if ch: todo.append(('u', old['id'], final))
+            else:
+                item['status'] = 'neu'; todo.append(('i', None, final))
+        except ValueError as e:
+            item['fehler'] = str(e)
+        res.append(item)
+    cnt = {k: sum(1 for r in res if r['status'] == k) for k in ('neu', 'geändert', 'unverändert', 'fehler')}
+    out = {'zeilen': res, 'anzahl': cnt, 'ignorierte_spalten': ignored, 'angewendet': False}
+    if b.apply:
+        if cnt['fehler']:
+            raise HTTPException(400, f"{cnt['fehler']} Zeile(n) mit Fehlern – es wurde nichts importiert")
+        with pool.connection() as c:
+            for kind, wid, f in todo:
+                if kind == 'i':
+                    c.execute(f"INSERT INTO wagons({','.join(WCOLS)},updated_by) VALUES({','.join(['%s'] * (len(WCOLS) + 1))})", [f[k] for k in WCOLS] + [a['name'] + ' (CSV)'])
+                else:
+                    c.execute(f"UPDATE wagons SET {','.join(k + '=%s' for k in WCOLS)},updated_by=%s,updated_at=now() WHERE id=%s", [f[k] for k in WCOLS] + [a['name'] + ' (CSV)', wid])
+        out['angewendet'] = True
+    return out
 
 # ---------- Loks ----------
 class Loco(BaseModel):

@@ -88,7 +88,7 @@ async function usersView(app) {
 // ================= Wagen =================
 const BREMS = { fest: 'fest', lastwechsel: 'Lastwechsel', automatisch: 'automatisch' };
 async function wagonsView(app) {
-  app.innerHTML = layout('wagen', `<h1>Wagen</h1><div class="row" style="margin-bottom:10px"><input id="q" placeholder="Nummer oder Gattung suchen" style="max-width:320px"><button id="new">+ Neuer Wagen</button></div><div class="card tablew" id="lst"></div>`);
+  app.innerHTML = layout('wagen', `<h1>Wagen</h1><div class="row" style="margin-bottom:10px"><input id="q" placeholder="Nummer oder Gattung suchen" style="max-width:320px"><button id="new">+ Neuer Wagen</button>${ME.role === 'admin' ? '<a class="btn sec" href="/api/admin/wagons.csv" download="wagen.csv">CSV exportieren</a><button class="sec" id="imp">CSV importieren</button><input type="file" id="impf" accept=".csv,text/csv,text/plain" hidden>' : ''}</div><div class="card tablew" id="lst"></div>`);
   const load = () => run(async () => {
     const ws = await api('/wagons?search=' + encodeURIComponent($('#q').value));
     $('#lst').innerHTML = ws.length ? `<table><tr><th>Nummer</th><th>Gattung</th><th class="num">Achsen</th><th class="num">Eigen t</th><th>Bremse</th><th>Handbremse</th><th>Schäden</th></tr>${ws.map(w => `<tr class="click" data-id="${w.id}"><td>${fmtN(w.nummer)}</td><td>${esc(w.gattung)}</td><td class="num">${w.achsen}</td><td class="num">${fmtDe(w.eigengewicht)}</td><td>${BREMS[w.bremsart]} ${esc(w.sohle || '')}</td><td>${hbArt(w) ? (hbArt(w) === 'boden' ? '(H)' : 'H') + (w.hb_kn ? ' ' + fmtDe(w.hb_kn) + ' kN' : '') : ''}</td><td>${w.offene_schaeden ? `<span class="badge red">${w.offene_schaeden} offen</span>` : ''}</td></tr>`).join('')}</table>` : '<p class="muted">Keine Wagen gefunden.</p>';
@@ -96,6 +96,26 @@ async function wagonsView(app) {
   });
   let t; $('#q').oninput = () => { clearTimeout(t); t = setTimeout(load, 250); };
   $('#new').onclick = () => wagonDialog(null, load);
+  if ($('#imp')) {
+    $('#imp').onclick = () => $('#impf').click();
+    $('#impf').onchange = async ev => {
+      const f = ev.target.files[0]; ev.target.value = ''; if (!f) return;
+      const buf = await f.arrayBuffer(); let text;
+      try { text = new TextDecoder('utf-8', { fatal: true }).decode(buf); } catch { text = new TextDecoder('windows-1252').decode(buf); }
+      run(async () => {
+        const r = await api('/admin/wagons/import', { method: 'POST', body: { csv: text, apply: false } });
+        const c = r.anzahl, bad = c['fehler'] > 0;
+        const rows = r.zeilen.filter(z => z.status !== 'unverändert');
+        const el = modal(`<h2>CSV-Import: Vorschau</h2><p><b>${c['neu']}</b> neu · <b>${c['geändert']}</b> geändert · ${c['unverändert']} unverändert · <b class="${bad ? 'err' : ''}">${c['fehler']}</b> Fehler</p>
+          ${r.ignorierte_spalten.length ? `<div class="warn">Unbekannte Spalten werden ignoriert: ${esc(r.ignorierte_spalten.join(', '))}</div>` : ''}
+          <div class="tablew" style="max-height:50vh;overflow:auto">${rows.length ? `<table><tr><th>Zeile</th><th>Wagen</th><th>Status</th><th>Details</th></tr>${rows.map(z => `<tr><td>${z.zeile}</td><td>${esc(z.nummer)}</td><td><span class="badge ${z.status === 'fehler' ? 'red' : 'ok'}">${z.status}</span></td><td>${z.fehler ? `<span class="err">${esc(z.fehler)}</span>` : esc(z.aenderungen.join(' · ')) || '(neuer Wagen)'}</td></tr>`).join('')}</table>` : '<p class="muted">Keine Änderungen.</p>'}</div>
+          <p class="muted">Es werden keine Wagen gelöscht und keine Schäden verändert. Bei Fehlern wird nichts importiert.</p>
+          <div class="row">${!bad && (c['neu'] || c['geändert']) ? '<button id="go">Import durchführen</button>' : ''}<button class="sec" id="cl">Abbrechen</button></div>`, true);
+        $('#cl').onclick = closeModal;
+        if ($('#go')) $('#go').onclick = () => run(async () => { await api('/admin/wagons/import', { method: 'POST', body: { csv: text, apply: true } }); closeModal(); toast(`Import fertig: ${c['neu']} neu, ${c['geändert']} geändert`); load(); });
+      });
+    };
+  }
   load();
 }
 

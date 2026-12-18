@@ -50,17 +50,22 @@ def build(train, wagons, locos, name):
         bw = wagon_brake(w, lad)
         sohle = (w.get('sohle') or '') + (', D' if w.get('scheibe') else '')
         bem = [sohle.strip(', ')]
-        if w.get('hb_kn'):
-            bem[0] = (bem[0] + ', ' if bem[0] else '') + ('(H)' if w.get('hb_boden') else 'H')
-            bem.append(kn(w['hb_kn']))
+        hart = w.get('hb_art') or ('boden' if w.get('hb_boden') else ('buehne' if w.get('hb_kn') else ''))
+        if hart:
+            bem[0] = (bem[0] + ', ' if bem[0] else '') + ('(H)' if hart == 'boden' else 'H')
+            if w.get('hb_kn'):
+                bem.append(kn(w['hb_kn']))
+        aw = dict(e.get('abst') or {})
+        if not hart: aw.pop('fest', None)
+        if w.get('bremsart') != 'lastwechsel': aw.pop('lw', None)
         if not check_ok(w['nummer']):
             warn.append(f"Wagennummer {w['nummer']} ungültig")
         ws.append(dict(id=w['id'], nummer=w['nummer'], n=split_n(w['nummer']), gat=w.get('gattung') or '',
                        ax=int(w['achsen']), l=float(w['laenge']), eig=float(w['eigengewicht']), lad=lad,
-                       tot=ru(tot), bw=ru(bw), bem=bem, hb=w.get('hb_kn'), boden=bool(w.get('hb_boden')),
+                       tot=ru(tot), bw=ru(bw), bem=bem, hb=w.get('hb_kn'), boden=(hart == 'boden'),
                        sohle=w.get('sohle') or '', scheibe=bool(w.get('scheibe')), einl=bool(w.get('einloesig')),
                        vmax=w.get('vmax'), von=e.get('von') or train.get('von') or '', nach=e.get('nach') or train.get('nach') or '',
-                       abst=e.get('abst') or {}, schaden=w.get('offene_schaeden', 0)))
+                       abst=aw, schaden=w.get('offene_schaeden', 0)))
     ls = []
     for e in train.get('loks', []):
         l = locos.get(e['id'])

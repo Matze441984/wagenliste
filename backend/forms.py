@@ -222,10 +222,6 @@ def abstellung(c,fill):
 
 def zugvorbereitung(c,fill):
     c.setPageSize(A4); w,H=A4; p=P(c,H); mark(p,H,fill)
-    p.t(40,38,'VDV-Schrift',9,B)
-    p.rect(40,45,515,58); p.line(40,72,555,72); p.line(300,45,300,72); p.line(440,72,440,103)
-    p.t(45,61,'Betriebsregelwerk EVU',9,B); p.t(550,58,'Regelungen zum Vorbereiten der Züge und',9,B,'r'); p.t(550,69,'Rangierfahrten',9,B,'r')
-    p.t(45,85,'Vorbereiten der Züge',9,B); p.t(45,98,'Vordruck Meldezettel Zugvorbereitung',9,B); p.t(550,85,'BRW.4321V01',9,B,'r'); p.t(550,98,'Seite 1 von 1',9,B,'r')
     p.rect(52,118,491,626,1)
     p.rect(62,135,471,85)
     p.t(68,162,'Meldezettel Zugvorbereitung für Zug',10,B); p.line(282,166,385,166); p.t(333,175,'Zugnummer',7,a='c'); p.t(395,162,'am',10,B); p.line(420,166,525,166); p.t(472,175,'Datum des Verkehrstages',7,a='c')

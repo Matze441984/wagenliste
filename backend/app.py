@@ -36,6 +36,9 @@ CREATE TABLE IF NOT EXISTS locos(
   id serial PRIMARY KEY, nummer text UNIQUE NOT NULL, gewicht numeric NOT NULL, achsen int, laenge numeric,
   bw jsonb NOT NULL DEFAULT '{}', hb_kn numeric, hb_boden boolean NOT NULL DEFAULT false, bemerkung text,
   updated_by text, updated_at timestamptz NOT NULL DEFAULT now());
+ALTER TABLE wagons ADD COLUMN IF NOT EXISTS hb_art text;
+UPDATE wagons SET hb_art = CASE WHEN hb_boden THEN 'boden' WHEN hb_kn IS NOT NULL THEN 'buehne' ELSE '' END WHERE hb_art IS NULL;
+ALTER TABLE locos ADD COLUMN IF NOT EXISTS name text;
 CREATE TABLE IF NOT EXISTS damages(
   id serial PRIMARY KEY, wagon_id int NOT NULL REFERENCES wagons(id) ON DELETE CASCADE, text text NOT NULL, code text,
   status text NOT NULL DEFAULT 'offen', created_by text, created_at timestamptz NOT NULL DEFAULT now(),
@@ -190,10 +193,10 @@ class Wagon(BaseModel):
     nummer: str; gattung: Optional[str] = ''; achsen: int; laenge: float; eigengewicht: float
     bremsart: str = 'fest'; bw_fest: Optional[float] = None; bw_leer: Optional[float] = None; bw_beladen: Optional[float] = None
     bw_max: Optional[float] = None; umstellgewicht: Optional[float] = None; sohle: Optional[str] = ''; scheibe: bool = False
-    hb_kn: Optional[float] = None; hb_boden: bool = False; vmax: Optional[int] = None; einloesig: bool = False; bemerkung: Optional[str] = ''
+    hb_kn: Optional[float] = None; hb_boden: bool = False; hb_art: Optional[str] = None; vmax: Optional[int] = None; einloesig: bool = False; bemerkung: Optional[str] = ''
 
 WCOLS = ['nummer', 'gattung', 'achsen', 'laenge', 'eigengewicht', 'bremsart', 'bw_fest', 'bw_leer', 'bw_beladen', 'bw_max', 'umstellgewicht',
-         'sohle', 'scheibe', 'hb_kn', 'hb_boden', 'vmax', 'einloesig', 'bemerkung']
+         'sohle', 'scheibe', 'hb_kn', 'hb_boden', 'hb_art', 'vmax', 'einloesig', 'bemerkung']
 
 def clean_num(n):
     d = calc.digits(n)
@@ -210,6 +213,9 @@ def check_wagon(b: Wagon):
         raise HTTPException(400, 'Lastwechsel: Bremsgewicht leer, beladen und Umstellgewicht angeben')
     if b.bremsart == 'automatisch' and b.bw_max is None: raise HTTPException(400, 'Maximales Bremsgewicht fehlt')
     if b.sohle not in ('', None, 'LL', 'K', 'GG'): raise HTTPException(400, 'Bremssohle ungültig')
+    if b.hb_art is None: b.hb_art = 'boden' if b.hb_boden else ('buehne' if b.hb_kn else '')
+    if b.hb_art not in ('', 'boden', 'buehne'): raise HTTPException(400, 'Handbremse ungültig')
+    b.hb_boden = b.hb_art == 'boden'
 
 WSEL = """SELECT w.*, (SELECT count(*) FROM damages d WHERE d.wagon_id=w.id AND d.status='offen')::int AS offene_schaeden FROM wagons w"""
 
@@ -251,7 +257,7 @@ def wagon_del(wid: int, a=Depends(admin)):
 # ---------- Loks ----------
 class Loco(BaseModel):
     nummer: str; gewicht: float; achsen: Optional[int] = None; laenge: Optional[float] = None; bw: dict = {}
-    hb_kn: Optional[float] = None; hb_boden: bool = False; bemerkung: Optional[str] = ''
+    hb_kn: Optional[float] = None; hb_boden: bool = False; bemerkung: Optional[str] = ''; name: Optional[str] = ''
 
 def loco_num(n):
     d = calc.digits(n)
@@ -267,16 +273,16 @@ def locos(u=Depends(user)):
 def loco_new(b: Loco, u=Depends(user)):
     n = loco_num(b.nummer)
     try:
-        return q('INSERT INTO locos(nummer,gewicht,achsen,laenge,bw,hb_kn,hb_boden,bemerkung,updated_by) VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id',
-                 (n, b.gewicht, b.achsen, b.laenge, Jsonb(b.bw), b.hb_kn, b.hb_boden, b.bemerkung, u['name']), one=True)
+        return q('INSERT INTO locos(nummer,gewicht,achsen,laenge,bw,hb_kn,hb_boden,bemerkung,name,updated_by) VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id',
+                 (n, b.gewicht, b.achsen, b.laenge, Jsonb(b.bw), b.hb_kn, b.hb_boden, b.bemerkung, (b.name or '').strip(), u['name']), one=True)
     except psycopg.errors.UniqueViolation:
         raise HTTPException(400, 'Lok existiert schon')
 
 @app.put('/api/locos/{lid}')
 def loco_put(lid: int, b: Loco, u=Depends(user)):
     n = loco_num(b.nummer)
-    q('UPDATE locos SET nummer=%s,gewicht=%s,achsen=%s,laenge=%s,bw=%s,hb_kn=%s,hb_boden=%s,bemerkung=%s,updated_by=%s,updated_at=now() WHERE id=%s',
-      (n, b.gewicht, b.achsen, b.laenge, Jsonb(b.bw), b.hb_kn, b.hb_boden, b.bemerkung, u['name'], lid)); return {}
+    q('UPDATE locos SET nummer=%s,gewicht=%s,achsen=%s,laenge=%s,bw=%s,hb_kn=%s,hb_boden=%s,bemerkung=%s,name=%s,updated_by=%s,updated_at=now() WHERE id=%s',
+      (n, b.gewicht, b.achsen, b.laenge, Jsonb(b.bw), b.hb_kn, b.hb_boden, b.bemerkung, (b.name or '').strip(), u['name'], lid)); return {}
 
 @app.delete('/api/locos/{lid}')
 def loco_del(lid: int, a=Depends(admin)):

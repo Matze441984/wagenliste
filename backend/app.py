@@ -39,6 +39,8 @@ CREATE TABLE IF NOT EXISTS locos(
 ALTER TABLE wagons ADD COLUMN IF NOT EXISTS hb_art text;
 UPDATE wagons SET hb_art = CASE WHEN hb_boden THEN 'boden' WHEN hb_kn IS NOT NULL THEN 'buehne' ELSE '' END WHERE hb_art IS NULL;
 ALTER TABLE locos ADD COLUMN IF NOT EXISTS name text;
+ALTER TABLE locos ADD COLUMN IF NOT EXISTS hb_art text;
+UPDATE locos SET hb_art = CASE WHEN hb_kn IS NOT NULL THEN 'hand' ELSE '' END WHERE hb_art IS NULL;
 CREATE TABLE IF NOT EXISTS damages(
   id serial PRIMARY KEY, wagon_id int NOT NULL REFERENCES wagons(id) ON DELETE CASCADE, text text NOT NULL, code text,
   status text NOT NULL DEFAULT 'offen', created_by text, created_at timestamptz NOT NULL DEFAULT now(),
@@ -391,7 +393,13 @@ def wagons_apply(b: RowsBody, a=Depends(admin)):
 # ---------- Loks ----------
 class Loco(BaseModel):
     nummer: str; gewicht: float; achsen: Optional[int] = None; laenge: Optional[float] = None; bw: dict = {}
-    hb_kn: Optional[float] = None; hb_boden: bool = False; bemerkung: Optional[str] = ''; name: Optional[str] = ''
+    hb_kn: Optional[float] = None; hb_boden: bool = False; hb_art: Optional[str] = None; bemerkung: Optional[str] = ''; name: Optional[str] = ''
+
+def loco_hb(b):
+    if b.hb_art is None: b.hb_art = 'hand' if b.hb_kn else ''
+    if b.hb_art not in ('', 'hand', 'feststell'): raise HTTPException(400, 'Bremse der Lok ungültig')
+    if b.hb_art != 'hand': b.hb_kn = None   # Feststellbremse der Lok wird nie angerechnet
+    b.hb_boden = False                       # Handbremse der Lok ist immer bühnenbedient
 
 def loco_num(n):
     d = calc.digits(n)
@@ -405,18 +413,18 @@ def locos(u=Depends(user)):
 
 @app.post('/api/locos')
 def loco_new(b: Loco, u=Depends(user)):
-    n = loco_num(b.nummer)
+    n = loco_num(b.nummer); loco_hb(b)
     try:
-        return q('INSERT INTO locos(nummer,gewicht,achsen,laenge,bw,hb_kn,hb_boden,bemerkung,name,updated_by) VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id',
-                 (n, b.gewicht, b.achsen, b.laenge, Jsonb(b.bw), b.hb_kn, b.hb_boden, b.bemerkung, (b.name or '').strip(), u['name']), one=True)
+        return q('INSERT INTO locos(nummer,gewicht,achsen,laenge,bw,hb_kn,hb_boden,hb_art,bemerkung,name,updated_by) VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id',
+                 (n, b.gewicht, b.achsen, b.laenge, Jsonb(b.bw), b.hb_kn, b.hb_boden, b.hb_art, b.bemerkung, (b.name or '').strip(), u['name']), one=True)
     except psycopg.errors.UniqueViolation:
         raise HTTPException(400, 'Lok existiert schon')
 
 @app.put('/api/locos/{lid}')
 def loco_put(lid: int, b: Loco, u=Depends(user)):
-    n = loco_num(b.nummer)
-    q('UPDATE locos SET nummer=%s,gewicht=%s,achsen=%s,laenge=%s,bw=%s,hb_kn=%s,hb_boden=%s,bemerkung=%s,name=%s,updated_by=%s,updated_at=now() WHERE id=%s',
-      (n, b.gewicht, b.achsen, b.laenge, Jsonb(b.bw), b.hb_kn, b.hb_boden, b.bemerkung, (b.name or '').strip(), u['name'], lid)); return {}
+    n = loco_num(b.nummer); loco_hb(b)
+    q('UPDATE locos SET nummer=%s,gewicht=%s,achsen=%s,laenge=%s,bw=%s,hb_kn=%s,hb_boden=%s,hb_art=%s,bemerkung=%s,name=%s,updated_by=%s,updated_at=now() WHERE id=%s',
+      (n, b.gewicht, b.achsen, b.laenge, Jsonb(b.bw), b.hb_kn, b.hb_boden, b.hb_art, b.bemerkung, (b.name or '').strip(), u['name'], lid)); return {}
 
 @app.delete('/api/locos/{lid}')
 def loco_del(lid: int, a=Depends(admin)):
@@ -484,9 +492,9 @@ def train_del(tid: int, u=Depends(user)):
     q('DELETE FROM trains WHERE id=%s', (tid,)); return {}
 
 def calc_train(t, u):
-    ids = [e['id'] for e in t['data'].get('wagons', [])]
+    ids = [e['id'] for e in t['data'].get('wagons', []) if not e.get('lok')]
     ws = {w['id']: w for w in (q(WSEL + ' WHERE w.id = ANY(%s)', (ids,)) if ids else [])}
-    lids = [e['id'] for e in t['data'].get('loks', [])]
+    lids = [e['id'] for e in t['data'].get('loks', [])] + [e['id'] for e in t['data'].get('wagons', []) if e.get('lok')]
     ls = {l['id']: l for l in (q('SELECT * FROM locos WHERE id = ANY(%s)', (lids,)) if lids else [])}
     return calc.build(t['data'], ws, ls, t['data'].get('name') or u['name'])
 

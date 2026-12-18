@@ -41,10 +41,20 @@ def build(train, wagons, locos, name):
     ws, warn = [], []
     bs = train.get('bremsstellung') or 'P'
     for e in train.get('wagons', []):
-        w = wagons.get(e['id'])
-        if not w:
-            warn.append(f"Wagen id {e['id']} nicht mehr in der Datenbank")
-            continue
+        if e.get('lok'):   # Lok im Schlepp: zählt wie ein Wagen
+            l = locos.get(e['id'])
+            if not l:
+                warn.append(f"Lok id {e['id']} nicht mehr in der Datenbank")
+                continue
+            hand = (l.get('hb_art') or ('hand' if l.get('hb_kn') else '')) == 'hand'
+            w = dict(id=l['id'], nummer=l['nummer'], gattung='Lok', achsen=int(l.get('achsen') or 0), laenge=float(l.get('laenge') or 0),
+                     eigengewicht=float(l['gewicht']), bremsart='fest', bw_fest=float((l.get('bw') or {}).get(bs) or 0), sohle='', scheibe=False,
+                     hb_art='buehne' if hand else '', hb_kn=l.get('hb_kn') if hand else None, einloesig=False, vmax=None, offene_schaeden=0)
+        else:
+            w = wagons.get(e['id'])
+            if not w:
+                warn.append(f"Wagen id {e['id']} nicht mehr in der Datenbank")
+                continue
         lad = float(e.get('lad') or 0)
         tot = float(w['eigengewicht']) + lad
         bw_std = wagon_brake(w, lad)
@@ -68,7 +78,7 @@ def build(train, wagons, locos, name):
         if w.get('bremsart') != 'lastwechsel': aw.pop('lw', None)
         if not check_ok(w['nummer']):
             warn.append(f"Wagennummer {w['nummer']} ungültig")
-        ws.append(dict(id=w['id'], nummer=w['nummer'], n=split_n(w['nummer']), gat=w.get('gattung') or '',
+        ws.append(dict(id=w['id'], lok=bool(e.get('lok')), nummer=w['nummer'], n=split_n(w['nummer']), gat=w.get('gattung') or '',
                        ax=int(w['achsen']), l=float(w['laenge']), eig=float(w['eigengewicht']), lad=lad,
                        tot=ru(tot), bw=ru(bw), bw_std=ru(bw_std), bwo=ueber, gebremst=bw > 0, bem=bem, hb=w.get('hb_kn'), boden=(hart == 'boden'),
                        sohle=w.get('sohle') or '', scheibe=bool(w.get('scheibe')), einl=bool(w.get('einloesig')),

@@ -68,7 +68,9 @@ function loginView(app) {
 async function accountView(app) {
   app.innerHTML = layout('konto', `<h1>Konto</h1><div class="card"><h2>Name auf den Vordrucken</h2><div class="row"><input id="nm" value="${esc(ME.name)}" style="max-width:300px"><button id="nms">Speichern</button></div></div>
   <div class="card"><h2>Passwort ändern</h2><div class="grid" style="max-width:520px"><div><label>Altes Passwort</label><input id="po" type="password" autocomplete="current-password"></div><div><label>Neues Passwort (min. 8 Zeichen)</label><input id="pn" type="password" autocomplete="new-password"></div></div><p><button id="pws">Ändern</button></p></div>
+  <div class="card"><h2>Darstellung</h2><select id="ds" style="max-width:300px">${[['auto', 'Automatisch (wie das Gerät)'], ['hell', 'Hell'], ['dunkel', 'Dunkel']].map(([k, l]) => `<option value="${k}" ${design.get() === k ? 'selected' : ''}>${l}</option>`).join('')}</select><p class="muted">Gilt nur für dieses Gerät. PDFs und Katalogseiten bleiben hell.</p></div>
   <button class="sec" id="lo">Abmelden</button>`);
+  $('#ds').onchange = e => design.set(e.target.value);
   $('#nms').onclick = () => run(async () => { await api('/me', { method: 'PUT', body: { name: $('#nm').value } }); ME.name = $('#nm').value.trim(); toast('Gespeichert'); render(); });
   $('#pws').onclick = () => run(async () => { await api('/me/password', { method: 'POST', body: { old: $('#po').value, new: $('#pn').value } }); toast('Passwort geändert'); $('#po').value = $('#pn').value = ''; });
   $('#lo').onclick = () => run(async () => { await api('/logout', { method: 'POST' }); ME = null; render(); });

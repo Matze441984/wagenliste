@@ -27,6 +27,7 @@ Backup: `docker compose exec db pg_dump -U wagenliste wagenliste > backup.sql`
 - Zug zusammenstellen, sortieren, als Vorlage kopieren; Summen, Bremshundertstel, fehlende Bremshundertstel
 - Handbremse: bodenbedienbar → „(H)“, bühnenbedient → „H“, plus Festhaltekraft in kN in den Bemerkungen
 - Abstellzettel: nur Wagenzug (ohne Lok); mehr als 10 Wagen → weitere Blätter
+- Darstellung hell/dunkel unter „Konto“ (Standard: wie das Gerät, Auswahl gilt pro Gerät)
 - Schadcode-Stichwortsuche mit Katalogseite und Ausfüllhilfe (Muster K/M/R1/U nur zur Ansicht, nicht druckbar)
 
 ## Bekannte Grenzen der Rohfassung

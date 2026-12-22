@@ -4,6 +4,20 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#1a3a8f">
+<script>
+// Vor dem Stylesheet, damit die Seite nicht erst hell aufblitzt. Wahl pro Gerät: auto (Standard), hell, dunkel
+(function () {
+  var mq = matchMedia('(prefers-color-scheme: dark)'), wahl = null;
+  try { wahl = localStorage.getItem('design'); } catch (e) {}
+  function an() {
+    var d = wahl === 'dunkel' || (wahl !== 'hell' && mq.matches);
+    document.documentElement.dataset.theme = d ? 'dark' : 'light';
+    document.querySelector('meta[name=theme-color]').content = d ? '#1b2a5c' : '#1a3a8f';
+  }
+  mq.addEventListener('change', an); an();
+  window.design = { get: function () { return wahl || 'auto'; }, set: function (w) { wahl = w; an(); try { localStorage.setItem('design', w); } catch (e) {} } };
+})();
+</script>
 <link rel="manifest" href="/manifest.json">
 <link rel="icon" href="/icon-192.png">
 <link rel="apple-touch-icon" href="/icon-192.png">

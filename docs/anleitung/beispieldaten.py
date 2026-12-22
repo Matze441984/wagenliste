@@ -37,6 +37,8 @@ z4=Z(e,'4720',1,'Göppingen','Kornwestheim',ea[:2]+ea[5:7],[L[0]],lad=10,minb=12
 z5=Z(e,'4690',-1,'Ulm Hbf','Göppingen',ea[:5],[L[2]],name='Erika Muster',abst=dict(bst='Göppingen',gleis='30',uhrzeit='14:20',sich='druck')); J(e.post(f'/trains/{z5}/close'))
 J(d.post('/abstellplan/vorschlag-ausblenden',json=dict(fahrzeuge=K('w',*ea[:5]))))
 print(z1,z2,z3,z4,z5, J(e.get(f'/trains/{z1}/calc'))['warn'],[v['nummer'] for v in J(d.get('/abstellplan'))['vorschlaege']])
-import json; json.dump(dict(z1=z1,z2=z2,z5=z5,ea=ea,re=re_,kl=kl,nr=nr('31805320003')),open(sys.argv[1]+'/ids.json','w'))
+ma=[J(e.post('/wagons',json=dict(T['Res'],gattung='Bau',laenge=l,eigengewicht=g,nummer=nr(f'9980912340{i}'))))['id'] for i,(l,g) in enumerate(((17.5,42),(21.2,56),(15.8,38)),1)]
+J(e.post('/gruppen',json=dict(name='Stopfmaschine 1',fahrzeuge=K('w',*ma)))); z6=Z(e,'4730',2,'Göppingen','Plochingen',kl[1:2],name='Erika Muster')
+import json; json.dump(dict(z6=z6,z1=z1,z2=z2,z5=z5,ea=ea,re=re_,kl=kl,nr=nr('31805320003')),open(sys.argv[1]+'/ids.json','w'))
 for k in ('wagenliste','bremszettel','zugvorbereitung'): open(f'{sys.argv[1]}/{k}.pdf','wb').write(e.get(f'/trains/{z1}/pdf/{k}').content)
 open(sys.argv[1]+'/abstellung.pdf','wb').write(e.get(f'/trains/{z5}/pdf/abstellung').content)

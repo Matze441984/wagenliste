@@ -35,6 +35,8 @@ table{border-collapse:collapse;width:100%;margin:2mm 0 4mm;font-size:9.4pt} th,t
 <tr><td>Züge anderer bearbeiten</td><td class="c">–</td><td class="c">–</td><td class="c">–</td><td class="c">ja</td></tr>
 <tr><td>Neue Wagen und Loks anlegen</td><td class="c">ja</td><td class="c">ja</td><td class="c">ja</td><td class="c">ja</td></tr>
 <tr><td>Vorhandene Wagen und Loks ändern</td><td class="c">ja</td><td class="c">ja</td><td class="c">–</td><td class="c">ja</td></tr>
+<tr><td>Feste Gruppen anlegen</td><td class="c">ja</td><td class="c">ja</td><td class="c">ja</td><td class="c">ja</td></tr>
+<tr><td>Feste Gruppen ändern und auflösen</td><td class="c">ja</td><td class="c">ja</td><td class="c">–</td><td class="c">ja</td></tr>
 <tr><td>Schäden notieren und als behoben markieren</td><td class="c">ja</td><td class="c">ja</td><td class="c">–</td><td class="c">ja</td></tr>
 <tr><td>Übersicht aller Schadmeldungen</td><td class="c">–</td><td class="c">ja</td><td class="c">–</td><td class="c">ja</td></tr>
 <tr><td>Dispo-Ansicht</td><td class="c">–</td><td class="c">–</td><td class="c">ja</td><td class="c">ja</td></tr>
@@ -44,7 +46,7 @@ table{border-collapse:collapse;width:100%;margin:2mm 0 4mm;font-size:9.4pt} th,t
 <p>* Die Freigabe heißt „Alle Wagenlisten sehen“ und wird vom Admin vergeben.</p>
 
 <h2>Startseite</h2>
-<figure><img src="bilder/start.png" style="max-height:76mm"><figcaption>Startseite</figcaption></figure>
+<figure><img src="bilder/start.png" style="max-height:54mm"><figcaption>Startseite</figcaption></figure>
 <ul class="n"><li><b class="m">1</b>Menü. Die aktuelle Seite ist hervorgehoben.</li><li><b class="m">2</b>Neuen Zug anlegen.</li><li><b class="m">3</b>Übersicht in Zahlen.</li><li><b class="m">4</b>Züge von heute. Ein Klick auf die Zugnummer öffnet den Zug.</li><li><b class="m">5</b>Offene Züge, bei denen etwas nicht passt, zum Beispiel fehlende Bremshundertstel.</li></ul>
 
 <h2 class="neu">Einen Zug zusammenstellen</h2>
@@ -95,6 +97,18 @@ table{border-collapse:collapse;width:100%;margin:2mm 0 4mm;font-size:9.4pt} th,t
 <h3>Loks</h3>
 <figure><img src="bilder/loks.png" style="max-height:55mm"><figcaption>Menüpunkt „Loks“</figcaption></figure>
 <p>Loks funktionieren genauso. Trage die Bremsgewichte für die Bremsstellungen G und P ein, die App nimmt den Wert zur Bremsstellung des Zuges.</p>
+
+<h2 class="neu">Feste Gruppen</h2>
+<p>Maschinen, die aus mehreren fest gekuppelten Fahrzeugen bestehen, legst du einmal als Gruppe an. In Zügen und im Abstellplan bleiben sie dann immer zusammen. Jedes Fahrzeug behält seine eigene Nummer, seine Stammdaten und seine Schäden.</p>
+<h3>Gruppe anlegen</h3>
+<figure><img src="bilder/gruppen.png" style="max-height:26mm"><figcaption>„Wagen“, dann „Gruppen“</figcaption></figure>
+<ul class="n"><li><b class="m">1</b>Neue Gruppe: Namen eingeben, Fahrzeuge suchen und in der richtigen Reihenfolge hinzufügen, <b>Speichern</b>. Die Fahrzeuge müssen vorher unter „Wagen“ oder „Loks“ angelegt sein.</li><li><b class="m">2</b>Name, Fahrzeuge oder Reihenfolge ändern (nicht für Dispo).</li><li><b class="m">3</b>Gruppe auflösen, zum Beispiel wenn die Maschine getrennt wird. Die Fahrzeuge bleiben erhalten.</li></ul>
+<h3>Gruppe in einen Zug einstellen</h3>
+<figure><img src="bilder/gruppe-suche.png" style="max-height:15mm"><figcaption>Suche nach dem Namen oder einer der Wagennummern</figcaption></figure>
+<figure><img src="bilder/gruppe-zug.png"><figcaption>Gruppe im Zug</figcaption></figure>
+<ul class="n"><li><b class="m">1</b>In der gespeicherten Reihenfolge hinzufügen.</li><li><b class="m">2</b>Andersherum hinzufügen.</li><li><b class="m">3</b>Gruppe im Zug drehen.</li><li><b class="m">4</b>Ganze Gruppe verschieben, mit ✕ entfernen.</li></ul>
+<p>Auf den Vordrucken steht jedes Fahrzeug in einer eigenen Zeile. Eine Lok in der Gruppe läuft als Lok im Schlepp mit. Änderst du die Gruppe später, bleiben bestehende Züge, wie sie sind.</p>
+<p>Im Abstellplan suchst du die Gruppe genauso und klickst das Gleis an. Ist sie ausgewählt, kannst du sie dort auch drehen.</p>
 
 <h2 class="neu">Schäden und Schadcodes</h2>
 <figure><img src="bilder/schadcodes.png"><figcaption>Schadcode-Suche nach AVV Anlage 9, Stand 1.1.2026</figcaption></figure>

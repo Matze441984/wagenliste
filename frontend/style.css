@@ -85,3 +85,8 @@ main:has(svg.plan){max-width:1700px}
 #pst.darf .fz{cursor:grab;touch-action:none}#pst.darf .fz:active{cursor:grabbing}#pst .fz.sel{outline:3px solid var(--foc);outline-offset:-1px;z-index:1}#pst .fz span{overflow:hidden;text-overflow:clip}
 #pst .fw{background:var(--fw)}#pst .fs{background:var(--fs)}#pst .fe{background:var(--fe)}#pst .fl{background:var(--fl)}#pst .fa{background:var(--fa)}
 @media screen{:root[data-theme=dark] #pst .fz{color:#14161c}}
+/* Feste Gruppen */
+.plan .grr{fill:none;stroke:var(--tx);stroke-width:2;pointer-events:none}
+#pst .bahn.mitgr{height:66px}#pst .grb{position:absolute;top:3px;height:60px;box-sizing:border-box;border:2px solid var(--tx);border-radius:7px;pointer-events:none;display:flex;align-items:flex-end;justify-content:center;font-size:12px;font-weight:700;overflow:hidden;white-space:nowrap}
+#wt .grz td{background:var(--chip)}#wt tr.ing td:first-child{border-left:4px solid var(--foc)}
+.glied{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:5px 0;border-bottom:1px solid var(--bd)}

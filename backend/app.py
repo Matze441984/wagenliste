@@ -72,6 +72,9 @@ DO $$ BEGIN   -- fremde Fahrzeuge ohne Stammdaten (nur Freitext und Länge)
     ALTER TABLE plan_stand ADD CONSTRAINT plan_stand_ein_fzg CHECK (num_nonnulls(wagon_id, loco_id, fremd_id) = 1);
   END IF;
 END $$;
+CREATE TABLE IF NOT EXISTS gruppen(id serial PRIMARY KEY, name text NOT NULL, updated_by text);   -- fest gekuppelte Fahrzeuge, z. B. Maschinen
+CREATE TABLE IF NOT EXISTS gruppen_fz(gruppe_id int NOT NULL REFERENCES gruppen(id) ON DELETE CASCADE, pos int NOT NULL,
+  wagon_id int UNIQUE REFERENCES wagons(id) ON DELETE CASCADE, loco_id int UNIQUE REFERENCES locos(id) ON DELETE CASCADE, CHECK (num_nonnulls(wagon_id, loco_id) = 1));
 ALTER TABLE plan_stand ADD COLUMN IF NOT EXISTS ort double precision;   -- linke Kante im Gleis, 0 = linkes, 1 = rechtes Ende
 CREATE TABLE IF NOT EXISTS plan_gleise(id text PRIMARY KEY, name text NOT NULL, laenge numeric, aktiv boolean NOT NULL);
 CREATE TABLE IF NOT EXISTS plan_weichen(id text PRIMARY KEY, name text NOT NULL, lage int, grund int, gesperrt boolean NOT NULL DEFAULT false);
@@ -516,6 +519,52 @@ def loco_put(lid: int, b: Loco, u=Depends(writer)):
 def loco_del(lid: int, a=Depends(admin)):
     q('DELETE FROM locos WHERE id=%s', (lid,)); return {}
 
+# ---------- Feste Gruppen (z. B. Maschinen aus mehreren Wagen) ----------
+class Gruppe(BaseModel):
+    name: str; fahrzeuge: list[str]
+
+def gruppen_lesen(run):
+    gs = {g['id']: dict(id=g['id'], name=g['name'], fz=[]) for g in run('SELECT id,name FROM gruppen ORDER BY lower(name),id')}
+    for r in run("""SELECT f.gruppe_id, COALESCE('w'||f.wagon_id,'l'||f.loco_id) AS key, COALESCE(f.wagon_id,f.loco_id) AS id, l.id IS NOT NULL AS lok, COALESCE(w.nummer,l.nummer) AS nummer,
+                      CASE WHEN l.id IS NOT NULL THEN COALESCE(NULLIF(l.name,''),'Lok') ELSE w.gattung END AS gattung, COALESCE(w.laenge,l.laenge) AS laenge,
+                      COALESCE(w.eigengewicht,l.gewicht) AS gewicht, (SELECT count(*)::int FROM damages d WHERE d.wagon_id=w.id AND d.status='offen') AS schaeden
+                    FROM gruppen_fz f LEFT JOIN wagons w ON w.id=f.wagon_id LEFT JOIN locos l ON l.id=f.loco_id ORDER BY f.gruppe_id,f.pos"""):
+        gs[r.pop('gruppe_id')]['fz'].append(r)
+    return list(gs.values())
+
+def gruppe_speichern(b, u, gid=None):
+    n, ks = ' '.join(b.name.split()), list(dict.fromkeys(b.fahrzeuge))
+    if not n or len(n) > 60: raise HTTPException(400, 'Name: 1 bis 60 Zeichen')
+    if any(not re.fullmatch(r'[wl][0-9]{1,9}', k) for k in ks): raise HTTPException(400, 'Fahrzeuge ungültig')
+    if not 2 <= len(ks) <= 50: raise HTTPException(400, 'Eine Gruppe braucht mindestens 2 Fahrzeuge (höchstens 50)')
+    with pool.connection() as c:
+        run = plan_sperre(c); alle = gruppen_lesen(run)
+        if gid and all(g['id'] != gid for g in alle): raise HTTPException(404, 'Gruppe nicht gefunden')
+        for g in alle:
+            if g['id'] == gid: continue
+            if g['name'].lower() == n.lower(): raise HTTPException(409, f'Gruppe {n} gibt es schon')
+            for f in g['fz']:
+                if f['key'] in ks: raise HTTPException(409, f"{calc.fmt_n(f['nummer'])} gehört schon zur Gruppe {g['name']}")
+        ids = lambda a: [int(k[1:]) for k in ks if k[0] == a]
+        if len(run('SELECT 1 FROM wagons WHERE id=ANY(%s) UNION ALL SELECT 1 FROM locos WHERE id=ANY(%s)', (ids('w'), ids('l')))) != len(ks): raise HTTPException(404, 'Fahrzeug nicht gefunden')
+        if gid: c.execute('UPDATE gruppen SET name=%s,updated_by=%s WHERE id=%s', (n, u['name'], gid)); c.execute('DELETE FROM gruppen_fz WHERE gruppe_id=%s', (gid,))
+        else: gid = run('INSERT INTO gruppen(name,updated_by) VALUES(%s,%s) RETURNING id', (n, u['name']))[0]['id']
+        for i, k in enumerate(ks): c.execute(f"INSERT INTO gruppen_fz(gruppe_id,pos,{SPALTE[k[0]]}) VALUES(%s,%s,%s)", (gid, i, int(k[1:])))
+    return dict(id=gid)
+
+@app.get('/api/gruppen')
+def gruppen(u=Depends(user)): return _num(gruppen_lesen(q))
+
+@app.post('/api/gruppen')
+def gruppe_neu(b: Gruppe, u=Depends(user)): return gruppe_speichern(b, u)
+
+@app.put('/api/gruppen/{gid}')
+def gruppe_put(gid: int, b: Gruppe, u=Depends(writer)): return gruppe_speichern(b, u, gid)
+
+@app.delete('/api/gruppen/{gid}')
+def gruppe_weg(gid: int, u=Depends(writer)):
+    q('DELETE FROM gruppen WHERE id=%s', (gid,)); return {}
+
 # ---------- Schäden ----------
 class Damage(BaseModel):
     text: str; code: Optional[str] = None
@@ -876,7 +925,7 @@ def abstellplan(u=Depends(user)):
             m['zug'] = zug(dict(id=m['zug_id'], titel=m.pop('titel'), created_by_id=m.pop('created_by_id'))); vor.append(m)
     wege, ziel = prellbock_weg(we)
     return _num(dict(darf=darf, darf_fz=darf_fz, bild=dict(gleise=gleisplan.GLEISE, weichen=gleisplan.WEICHEN, verbindungen=gleisplan.VERBINDUNGEN, texte=gleisplan.TEXTE),
-                     gleise=gl, weichen=we, prellbock=dict(weichen=wege, gleis=ziel), fahrzeuge=fz, vorschlaege=vor))
+                     gleise=gl, weichen=we, prellbock=dict(weichen=wege, gleis=ziel), fahrzeuge=fz, vorschlaege=vor, gruppen=[g for g in gruppen_lesen(q) if len(g['fz']) > 1]))
 
 class Fahrzeuge(BaseModel):
     fahrzeuge: list[str]
@@ -913,6 +962,17 @@ def plan_log(c, u, was, text):
 
 def nummern(fs): return ', '.join(f['nummer'] if f['key'][0] == 'f' else calc.fmt_n(f['nummer']) for f in fs)
 
+def gruppen_plan(run): return [[f['key'] for f in g['fz']] for g in gruppen_lesen(run) if len(g['fz']) > 1]
+
+def ganze_gruppen(run, ks):
+    """Ergänzt feste Gruppen vollständig und in ihrer Reihenfolge. Gedreht bleibt gedreht (laut Auswahl, sonst laut Plan)."""
+    von = {k: g for g in gruppen_plan(run) for k in g}; steht = [f['key'] for f in run(PSEL + ' ORDER BY p.gleis,p.pos,p.id')] if von else []; out = []
+    for k in ks:
+        if k in out: continue
+        g = von.get(k, [k]); ist = [x for x in (ks if set(g) <= set(ks) else steht) if x in g]
+        out += g[::-1] if len(g) > 1 and ist == g[::-1] else g
+    return out
+
 def plan_lage(run, ks):
     da = {f['key']: f for f in run(PSEL)}
     if any(k not in da for k in ks): raise HTTPException(409, 'Der Plan wurde inzwischen geändert – bitte neu laden')
@@ -941,7 +1001,7 @@ def plan_setzen(b: Setzen, u=Depends(abstellen)):
     return {}
 
 def einstellen(c, run, u, b):
-    ks = fz_keys(b)
+    ks = ganze_gruppen(run, fz_keys(b))
     if b.ende not in ('links', 'rechts'): raise HTTPException(400, 'Ende ungültig')
     g = next((g for g in plan_gleise(run) if g['id'] == b.gleis), None)
     if not g: raise HTTPException(404, 'Gleis unbekannt')
@@ -1007,7 +1067,10 @@ def plan_reihe(b: Reihe, u=Depends(abstellen)):
     with pool.connection() as c:
         run = plan_sperre(c); da = {f['key']: f for f in run(PSEL + ' WHERE p.gleis=%s', (b.gleis,))}
         if set(da) != set(ks): raise HTTPException(409, 'Das Gleis wurde inzwischen geändert – bitte neu laden')
-        vor = ort_lesen(run, b.gleis); x = vor[0]['ort']; luecken = [n['ort'] - f['ort'] - f['breite'] for f, n in zip(vor, vor[1:])] + [0]
+        vor = ort_lesen(run, b.gleis); alt = [f['key'] for f in vor]
+        block = lambda r, g: any(r[i:i + len(g)] in (g, g[::-1]) for i in range(len(r)))
+        if any(block(alt, g) and not block(ks, g) for g in gruppen_plan(run)): raise HTTPException(400, 'Eine feste Gruppe muss zusammenbleiben')
+        x = vor[0]['ort']; luecken = [n['ort'] - f['ort'] - f['breite'] for f, n in zip(vor, vor[1:])] + [0]
         for i, k in enumerate(ks): c.execute(f"UPDATE plan_stand SET pos=%s WHERE {SPALTE[k[0]]}=%s", (i, int(k[1:])))
         nach = ort_lesen(run, b.gleis)
         for f, l in zip(nach, luecken): f['ort'] = x; x += f['breite'] + l   # Lücken bleiben an ihrem Platz in der Reihe
@@ -1018,9 +1081,9 @@ def plan_reihe(b: Reihe, u=Depends(abstellen)):
 @app.post('/api/abstellplan/verschieben')
 def plan_verschieben(b: Verschieben, u=Depends(abstellen)):
     """Fahrzeuge im Gleis frei verschieben: ort = neue linke Kante des vordersten. Bis zum nächsten Fahrzeug oder Gleisende, Reihenfolge bleibt."""
-    ks = set(fz_keys(b))
     with pool.connection() as c:
-        run = plan_sperre(c); fs = ort_lesen(run, b.gleis); mit = [f for f in fs if f['key'] in ks]
+        run = plan_sperre(c); fs = ort_lesen(run, b.gleis); ks = fz_keys(b); da = {f['key'] for f in fs}
+        ks = set(ks) | (set(ganze_gruppen(run, ks)) & da); mit = [f for f in fs if f['key'] in ks]
         if len(mit) != len(ks): raise HTTPException(409, 'Der Plan wurde inzwischen geändert – bitte neu laden')
         um = b.ort - mit[0]['ort']
         for i, f in enumerate(fs):
@@ -1037,7 +1100,9 @@ def plan_verschieben(b: Verschieben, u=Depends(abstellen)):
 def plan_entfernen(b: Entfernen, u=Depends(abstellen)):
     ks = fz_keys(b)
     with pool.connection() as c:
-        run = plan_sperre(c); fs = plan_lage(run, ks); namen = {g['id']: g['name'] for g in plan_gleise(run)}
+        run = plan_sperre(c); plan_lage(run, ks)
+        if not b.abgefahren: da = {f['key'] for f in run(PSEL)}; ks = [k for k in ganze_gruppen(run, ks) if k in da]
+        fs = plan_lage(run, ks); namen = {g['id']: g['name'] for g in plan_gleise(run)}
         plan_weg(c, ks); c.execute('DELETE FROM plan_fremd WHERE id=ANY(%s)', ([int(k[1:]) for k in ks if k[0] == 'f'],)); melden_erledigt(c, run, set(ks))
         for g in dict.fromkeys(f['gleis'] for f in fs):
             plan_log(c, u, 'Fahrzeug', f"{nummern([f for f in fs if f['gleis'] == g])}: Gleis {namen.get(g, g)} → {'abgefahren' if b.abgefahren else 'aus dem Plan genommen'}")

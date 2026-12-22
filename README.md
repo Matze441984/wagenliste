@@ -36,6 +36,7 @@ Backup: `docker compose exec db pg_dump -U wagenliste wagenliste > backup.sql`
   Gleisauswahl, Bezeichnung, Nutzlänge; Weichenlage, Grundstellung und „nicht benutzbar“ (nur eigene Weichen, nicht die des Fahrdienstleiters); Verlauf. Zeichnung: `backend/gleisplan.py`.
   Reine Anzeige: stellt keine Weichen und ist kein Nachweis für ein freies Gleis
 - Zugübersicht mit Filter nach Zugnummer, Wagennummer, Datum, Ersteller und Status
+- Feste Gruppen (z. B. Maschinen aus mehreren Wagen, auch mit Lok): als Ganzes in Züge und Abstellplan einstellen, drehen, verschieben. Anlegen: alle Rollen, ändern und auflösen: alle außer Dispo
 - Zug zusammenstellen, sortieren, als Vorlage kopieren; Summen, Bremshundertstel, fehlende Bremshundertstel
 - Handbremse: bodenbedienbar → „(H)“, bühnenbedient → „H“, plus Festhaltekraft in kN in den Bemerkungen
 - Abstellzettel: nur Wagenzug (ohne Lok); mehr als 10 Wagen → weitere Blätter

@@ -24,11 +24,15 @@ Backup: `docker compose exec db pg_dump -U wagenliste wagenliste > backup.sql`
 ## Funktionen
 - Wagen/Loks mit Prüfziffer-Kontrolle (ungültige Nummer wird nicht gespeichert), Bremsart fest / Lastwechsel / automatisch
 - Schadnotizen am Wagen (offen/behoben, wer/wann), Warnung beim Einstellen eines Wagens mit offenem Schaden
-- Rollen: Benutzer, Wagenmeister (zusätzlich Übersicht aller Schadmeldungen), Dispo (sieht alles, ändert nichts), Admin
+- Rollen: Benutzer, Wagenmeister (zusätzlich Übersicht aller Schadmeldungen), Dispo (sieht alles, ändert nur den Abstellplan), Admin
 - Züge bearbeitet nur der Ersteller (oder ein Admin). Andere sehen sie mit dem Recht „Alle Wagenlisten sehen“ (Benutzerverwaltung), Dispo und Admin immer
 - Abschließen friert Stammdaten und Berechnung eines Zuges ein; Wieder öffnen wird protokolliert
 - Startseite: Züge heute, offene Züge, Hinweise (z. B. fehlende Bremshundertstel), Wagen mit offenen Schäden
 - Dispo-Ansicht (Rolle Dispo, Admin): Züge je Tag, mehrfach eingeplante Wagen, letzter Wagenstandort laut Meldezettel Abstellung
+- Abstellplan Göppingen (ansehen: alle, ändern: Dispo und Admin): Fahrzeuge auf Gleise setzen, umsetzen, sortieren; Vorschläge aus Meldezetteln
+  Abstellung (Betriebsstelle Göppingen/TGO); Fahrzeuge abgeschlossener Züge gelten als „vermutlich abgefahren“, bis die Dispo bestätigt;
+  Gleisauswahl, Bezeichnung, Nutzlänge; Weichenlage, Grundstellung und „nicht benutzbar“; Verlauf. Zeichnung: `backend/gleisplan.py`.
+  Reine Anzeige: stellt keine Weichen und ist kein Nachweis für ein freies Gleis
 - Zugübersicht mit Filter nach Zugnummer, Wagennummer, Datum, Ersteller und Status
 - Zug zusammenstellen, sortieren, als Vorlage kopieren; Summen, Bremshundertstel, fehlende Bremshundertstel
 - Handbremse: bodenbedienbar → „(H)“, bühnenbedient → „H“, plus Festhaltekraft in kN in den Bemerkungen

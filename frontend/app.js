@@ -5,7 +5,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const num = v => { if (v === '' || v == null) return null; const n = parseFloat(String(v).replace(',', '.')); return isNaN(n) ? null : n; };
 const fmtDe = (x, d = 1) => x == null ? '' : Number(x).toFixed(d).replace('.', ',');
 let ME = null, CAT = null;
-const ROLLEN = { user: 'Benutzer', wagenmeister: 'Wagenmeister', dispo: 'Dispo (nur lesen)', admin: 'Admin' };
+const ROLLEN = { user: 'Benutzer', wagenmeister: 'Wagenmeister', dispo: 'Dispo', admin: 'Admin' };
 const darfSchreiben = () => ME.role !== 'dispo', istWM = () => ME.role === 'admin' || ME.role === 'wagenmeister', istDispo = () => ME.role === 'admin' || ME.role === 'dispo', siehtAlle = () => ME.role === 'admin' || ME.role === 'dispo' || ME.alle_listen;
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
@@ -47,7 +47,7 @@ async function boot() { try { ME = await api('/me'); } catch { ME = null; } rend
 
 function layout(active, body) {
   const t = (k, l) => `<a href="#/${k}" class="${active === k ? 'on' : ''}">${l}</a>`;
-  return `<header class="top"><b>🚂 Wagenliste</b>${t('start', 'Start')}${t('zuege', 'Züge')}${istDispo() ? t('dispo', 'Dispo') : ''}${t('wagen', 'Wagen')}${t('loks', 'Loks')}${istWM() ? t('schaeden', 'Schäden') : ''}${t('schaden', 'Schadcodes')}${ME.role === 'admin' ? t('benutzer', 'Benutzer') : ''}<span class="sp"></span>${t('konto', esc(ME.name))}</header><main>${body}</main>`;
+  return `<header class="top"><b>🚂 Wagenliste</b>${t('start', 'Start')}${t('zuege', 'Züge')}${istDispo() ? t('dispo', 'Dispo') : ''}${t('abstellplan', 'Abstellplan')}${t('wagen', 'Wagen')}${t('loks', 'Loks')}${istWM() ? t('schaeden', 'Schäden') : ''}${t('schaden', 'Schadcodes')}${ME.role === 'admin' ? t('benutzer', 'Benutzer') : ''}<span class="sp"></span>${t('konto', esc(ME.name))}</header><main>${body}</main>`;
 }
 
 function render() {
@@ -56,7 +56,7 @@ function render() {
   if (!ME) return loginView(app);
   const [a, id] = route();
   if (a === 'zug' && id) return trainView(app, +id);
-  const views = { start: startView, dispo: dispoView, zuege: trainsView, wagen: wagonsView, loks: locosView, schaden: damageSearchView, schaeden: damagesView, benutzer: usersView, konto: accountView, tabelle: tabelleView };
+  const views = { start: startView, dispo: dispoView, abstellplan: planView, zuege: trainsView, wagen: wagonsView, loks: locosView, schaden: damageSearchView, schaeden: damagesView, benutzer: usersView, konto: accountView, tabelle: tabelleView };
   (views[a] || startView)(app);
 }
 

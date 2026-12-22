@@ -38,6 +38,7 @@ CREATE TABLE IF NOT EXISTS locos(
   updated_by text, updated_at timestamptz NOT NULL DEFAULT now());
 ALTER TABLE wagons ADD COLUMN IF NOT EXISTS hb_art text;
 UPDATE wagons SET hb_art = CASE WHEN hb_boden THEN 'boden' WHEN hb_kn IS NOT NULL THEN 'buehne' ELSE '' END WHERE hb_art IS NULL;
+UPDATE wagons SET hb_kn = NULL WHERE hb_art = '' AND hb_kn IS NOT NULL;
 ALTER TABLE locos ADD COLUMN IF NOT EXISTS name text;
 ALTER TABLE locos ADD COLUMN IF NOT EXISTS hb_art text;
 UPDATE locos SET hb_art = CASE WHEN hb_kn IS NOT NULL THEN 'hand' ELSE '' END WHERE hb_art IS NULL;
@@ -218,6 +219,7 @@ def check_wagon(b: Wagon):
     if b.hb_art is None: b.hb_art = 'boden' if b.hb_boden else ('buehne' if b.hb_kn else '')
     if b.hb_art not in ('', 'boden', 'buehne'): raise HTTPException(400, 'Handbremse ungültig')
     b.hb_boden = b.hb_art == 'boden'
+    if not b.hb_art: b.hb_kn = None   # keine Handbremse -> keine Festhaltekraft
 
 WSEL = """SELECT w.*, (SELECT count(*) FROM damages d WHERE d.wagon_id=w.id AND d.status='offen')::int AS offene_schaeden FROM wagons w"""
 
@@ -268,9 +270,6 @@ def _same(a, b):
     try: return abs(float(a) - float(b)) < 1e-9
     except (TypeError, ValueError): return a == b
 
-def _hbart(r):
-    return r.get('hb_art') or ('boden' if r.get('hb_boden') else ('buehne' if r.get('hb_kn') else ''))
-
 def evaluate(rows):
     """rows: Liste von dict {db-Spalte: Text, optional '_id'}. Liefert pro Zeile Status + (bei gültigen) finale Werte."""
     existing = list(q('SELECT * FROM wagons'))
@@ -310,9 +309,9 @@ def evaluate(rows):
             if old:
                 item['old_id'] = old['id']
                 names = {db: n for n, db, _ in wagon_csv.COLS}
-                ch = [c for c in WCOLS if c != 'hb_boden' and not _same(_hbart(old) if c == 'hb_art' else old.get(c), final[c])]
+                ch = [c for c in WCOLS if c != 'hb_boden' and not _same(calc.hb_art(old) if c == 'hb_art' else old.get(c), final[c])]
                 item['geaendert'] = ch
-                item['aenderungen'] = [f"{names.get(c, c)}: {(_hbart(old) if c == 'hb_art' else old.get(c)) if (_hbart(old) if c == 'hb_art' else old.get(c)) not in (None, '') else '–'} → {final[c] if final[c] not in (None, '') else '–'}" for c in ch]
+                item['aenderungen'] = [f"{names.get(c, c)}: {(calc.hb_art(old) if c == 'hb_art' else old.get(c)) if (calc.hb_art(old) if c == 'hb_art' else old.get(c)) not in (None, '') else '–'} → {final[c] if final[c] not in (None, '') else '–'}" for c in ch]
                 item['status'] = 'geändert' if ch else 'unverändert'
             else:
                 item['status'] = 'neu'

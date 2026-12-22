@@ -23,6 +23,12 @@ def fmt_n(num):
     g = split_n(num)
     return f"{g[0]} {g[1]} {g[2]} {g[3]}-{g[4]}"
 
+def hb_art(w):
+    """Handbremse des Wagens: '' (keine), 'boden' oder 'buehne'. Nur ohne Angabe (None) aus den Altfeldern abgeleitet."""
+    if w.get('hb_art') is not None:
+        return w['hb_art']
+    return 'boden' if w.get('hb_boden') else ('buehne' if w.get('hb_kn') else '')
+
 def wagon_brake(w, lad):
     total = float(w['eigengewicht']) + lad
     art = w.get('bremsart') or 'fest'
@@ -63,7 +69,7 @@ def build(train, wagons, locos, name):
         bw = float(bwo) if ueber else bw_std
         sohle = (w.get('sohle') or '') + (', D' if w.get('scheibe') else '')
         bem = [sohle.strip(', ')]
-        hart = w.get('hb_art') or ('boden' if w.get('hb_boden') else ('buehne' if w.get('hb_kn') else ''))
+        hart = hb_art(w)
         if hart:
             bem[0] = (bem[0] + ', ' if bem[0] else '') + ('(H)' if hart == 'boden' else 'H')
             if w.get('hb_kn'):
@@ -80,7 +86,7 @@ def build(train, wagons, locos, name):
             warn.append(f"Wagennummer {w['nummer']} ungültig")
         ws.append(dict(id=w['id'], lok=bool(e.get('lok')), nummer=w['nummer'], n=split_n(w['nummer']), gat=w.get('gattung') or '',
                        ax=int(w['achsen']), l=float(w['laenge']), eig=float(w['eigengewicht']), lad=lad,
-                       tot=ru(tot), bw=ru(bw), bw_std=ru(bw_std), bwo=ueber, gebremst=bw > 0, bem=bem, hb=w.get('hb_kn'), boden=(hart == 'boden'),
+                       tot=ru(tot), bw=ru(bw), bw_std=ru(bw_std), bwo=ueber, gebremst=bw > 0, bem=bem, hb=w.get('hb_kn') if hart else None, boden=(hart == 'boden'),
                        sohle=w.get('sohle') or '', scheibe=bool(w.get('scheibe')), einl=bool(w.get('einloesig')),
                        vmax=w.get('vmax'), von=e.get('von') or train.get('von') or '', nach=e.get('nach') or train.get('nach') or '',
                        abst=aw, schaden=w.get('offene_schaeden', 0)))

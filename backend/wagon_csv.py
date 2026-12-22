@@ -4,7 +4,7 @@ Format: Semikolon-getrennt, UTF-8 (mit BOM), Dezimalkomma – so öffnet es Exce
 Die Wagennummer wird mit Leerzeichen/Bindestrich ausgegeben, damit Excel sie als Text behält.
 """
 import csv, io
-from calc import digits, fmt_n
+from calc import digits, fmt_n, hb_art
 
 # (Spaltenname in der CSV, DB-Spalte, Typ)
 COLS = [
@@ -36,7 +36,7 @@ def spalten():
 
 def to_rec(r):
     """DB-Zeile -> dict {db-Spalte: Text} im CSV-Format."""
-    hb = r.get('hb_art') or ('boden' if r.get('hb_boden') else ('buehne' if r.get('hb_kn') else ''))
+    hb = hb_art(r)
     rec = {}
     for _, db, t in COLS:
         v = hb if db == 'hb_art' else r.get(db)
@@ -91,7 +91,7 @@ def convert(db, t, s):
             return False
         raise ValueError(f'„{s}" ist weder ja noch nein')
     if s == '':
-        return None
+        return '' if t == 'hb' else None   # leer = ausdrücklich keine Handbremse
     if t == 'nr':
         return s
     if t == 'int':

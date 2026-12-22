@@ -90,3 +90,11 @@ main:has(svg.plan){max-width:1700px}
 #pst .bahn.mitgr{height:66px}#pst .grb{position:absolute;top:3px;height:60px;box-sizing:border-box;border:2px solid var(--tx);border-radius:7px;pointer-events:none;display:flex;align-items:flex-end;justify-content:center;font-size:12px;font-weight:700;overflow:hidden;white-space:nowrap}
 #wt .grz td{background:var(--chip)}#wt tr.ing td:first-child{border-left:4px solid var(--foc)}
 .glied{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:5px 0;border-bottom:1px solid var(--bd)}
+/* Eigene Farben der Fahrzeuge */
+.c1{--c:#23803f;--ct:#fff}.c2{--c:#a3d65c;--ct:#14161c}.c3{--c:#007c84;--ct:#fff}.c4{--c:#74c9f7;--ct:#14161c}.c5{--c:#8147c9;--ct:#fff}.c6{--c:#ef8cc8;--ct:#14161c}.c7{--c:#f7e03c;--ct:#14161c}.c8{--c:#80512b;--ct:#fff}
+@media screen{:root[data-theme=dark] .c1{--c:#3fae5f;--ct:#14161c}:root[data-theme=dark] .c2{--c:#b5e36f;--ct:#14161c}:root[data-theme=dark] .c3{--c:#22b3b8;--ct:#14161c}:root[data-theme=dark] .c4{--c:#8ad4fb;--ct:#14161c}:root[data-theme=dark] .c5{--c:#b58cf3;--ct:#14161c}:root[data-theme=dark] .c6{--c:#f3a0d3;--ct:#14161c}:root[data-theme=dark] .c7{--c:#f7e45c;--ct:#14161c}:root[data-theme=dark] .c8{--c:#b98a63;--ct:#14161c}}
+.plan .fc{fill:var(--c)}.plan .streif{stroke:var(--card);stroke-width:1;pointer-events:none}.planleg .fc,.fprobe{background:var(--c)}.fprobe{width:22px;height:22px;border-radius:5px}#pfl button{margin-left:12px}#pfl .fle{display:inline-block}
+#pst .fz.fc,:root[data-theme=dark] #pst .fz.fc{background:var(--c);color:var(--ct)}.wk.fc{border-left-color:var(--c)}
+.zfs{--z:var(--fs)}.zfe{--z:var(--fe)}.zfa{--z:var(--fa)}
+#pst .fz[class*=" zf"]::after{content:'';position:absolute;left:0;right:0;bottom:0;height:7px;background:var(--z);border-top:1px solid var(--card)}.wk[class*=" zf"]{border-bottom:4px solid var(--z)}
+.farben{display:grid;grid-template-columns:repeat(auto-fill,minmax(165px,1fr));gap:8px}.farben button{background:var(--c);color:var(--ct);min-height:56px;overflow-wrap:anywhere}

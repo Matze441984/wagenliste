@@ -41,7 +41,7 @@ table{border-collapse:collapse;width:100%;margin:2mm 0 4mm;font-size:9.4pt} th,t
 <tr><td>Übersicht aller Schadmeldungen</td><td class="c">–</td><td class="c">ja</td><td class="c">–</td><td class="c">ja</td></tr>
 <tr><td>Dispo-Ansicht</td><td class="c">–</td><td class="c">–</td><td class="c">ja</td><td class="c">ja</td></tr>
 <tr><td>Abstellplan: Fahrzeuge eintragen</td><td class="c">nur ansehen</td><td class="c">ja</td><td class="c">ja</td><td class="c">ja</td></tr>
-<tr><td>Abstellplan: Gleise und Weichen ändern</td><td class="c">–</td><td class="c">–</td><td class="c">ja</td><td class="c">ja</td></tr>
+<tr><td>Abstellplan: Gleise, Weichen und Farben ändern</td><td class="c">–</td><td class="c">–</td><td class="c">ja</td><td class="c">ja</td></tr>
 <tr><td>Benutzer verwalten, CSV, Tabellenansicht</td><td class="c">–</td><td class="c">–</td><td class="c">–</td><td class="c">ja</td></tr></table>
 <p>* Die Freigabe heißt „Alle Wagenlisten sehen“ und wird vom Admin vergeben.</p>
 
@@ -137,12 +137,16 @@ table{border-collapse:collapse;width:100%;margin:2mm 0 4mm;font-size:9.4pt} th,t
 <p>Ist das Gleis danach zu voll, warnt die App. Eingetragen wird trotzdem.</p>
 <h3>Platz und Reihenfolge auf dem Gleis</h3>
 <figure><img src="bilder/plan-gleis.png"><figcaption>Fahrzeuge auf dem gewählten Gleis</figcaption></figure>
-<ul class="n"><li><b class="m">1</b>Fahrzeug antippen, um es auszuwählen. Ein roter Rand zeigt einen offenen Schaden.</li><li><b class="m">2</b>Alle Fahrzeuge des Gleises auswählen.</li><li><b class="m">3</b>Auswahl um einen Platz verschieben, in beide Richtungen.</li><li><b class="m">4</b>Reihung des ganzen Gleises umkehren.</li><li><b class="m">5</b>Bezeichnung und Nutzlänge des Gleises (Dispo, Admin).</li><li><b class="m">6</b>Fahrzeug mit Maus oder Finger an seinen Platz ziehen. Lücken sind möglich, ausgewählte Fahrzeuge bewegen sich zusammen.</li></ul>
+<ul class="n"><li><b class="m">1</b>Fahrzeug antippen, um es auszuwählen. Rot zeigt einen offenen Schaden.</li><li><b class="m">2</b>Alle Fahrzeuge des Gleises auswählen.</li><li><b class="m">3</b>Auswahl um einen Platz verschieben, in beide Richtungen.</li><li><b class="m">4</b>Reihung des ganzen Gleises umkehren.</li><li><b class="m">5</b>Bezeichnung und Nutzlänge des Gleises (Dispo, Admin).</li><li><b class="m">6</b>Fahrzeug mit Maus oder Finger an seinen Platz ziehen. Lücken sind möglich, ausgewählte Fahrzeuge bewegen sich zusammen.</li></ul>
 <p>Beim Ziehen stoppt ein Fahrzeug am Nachbarn. Zum Tauschen benutzt du die Pfeile (3).</p>
 <h3>Fremde Wagen und Loks</h3>
 <figure><img src="bilder/plan-fremd.png" style="max-height:82mm"><figcaption>„+ Fahrzeug“: Freitext und Länge genügen</figcaption></figure>
 <p>Für fremde Fahrzeuge reichen Bezeichnung und Länge. Sie stehen nur im Plan, ohne Schäden, Züge oder Meldezettel. Über <b>Ändern</b> auf der Karte korrigierst du sie. Nimmst du sie vom Gleis, sind sie gelöscht und stehen nur noch im Verlauf.</p>
 <p>Kommt ein Fahrzeug öfter, lege es über die unteren Knöpfe richtig in der Datenbank an. Es ist danach ausgewählt, du klickst nur noch das Gleis an.</p>
+<h3>Eigene Farben (Dispo und Admin)</h3>
+<figure><img src="bilder/plan-farbe.png" style="max-height:44mm"><figcaption>Fahrzeuge auswählen, dann „Farbe“</figcaption></figure>
+<p>Die Farbe ersetzt das normale Blau oder Schwarz und bleibt auch beim Umsetzen erhalten. Bei einer festen Gruppe gilt sie für alle Fahrzeuge. Schaden, eingeplant und abgefahren siehst du dann als Streifen am unteren Rand des Fahrzeugs. Mit <b>Standard</b> nimmst du die Farbe wieder weg.</p>
+<p>Wofür eine Farbe steht, legst du mit <b>Farben benennen</b> unter dem Plan fest. Die Bedeutung sehen alle in der Legende.</p>
 <h3>Vorschläge und abgefahrene Züge</h3>
 <figure><img src="bilder/plan-listen.png"><figcaption>Unter dem Plan</figcaption></figure>
 <ul><li><b>Vermutlich abgefahren:</b> Wird ein Zug abgeschlossen, werden seine Fahrzeuge im Plan grau. Mit <b>Abgefahren</b> verschwinden sie, mit <b>Steht noch</b> bleiben sie.</li><li><b>Aus Meldezetteln:</b> Mit einem Klick auf das vorgeschlagene Gleis übernehmen, mit <b>Auswählen</b> selbst ein Gleis bestimmen oder ausblenden.</li></ul>

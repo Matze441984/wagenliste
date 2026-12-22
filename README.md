@@ -31,7 +31,7 @@ Backup: `docker compose exec db pg_dump -U wagenliste wagenliste > backup.sql`
 - Abschließen friert Stammdaten und Berechnung eines Zuges ein; Wieder öffnen wird protokolliert
 - Startseite: Züge heute, offene Züge, Hinweise (z. B. fehlende Bremshundertstel), Wagen mit offenen Schäden
 - Dispo-Ansicht (Rolle Dispo, Admin): Züge je Tag, mehrfach eingeplante Wagen, letzter Wagenstandort laut Meldezettel Abstellung
-- Abstellplan Göppingen (ansehen: alle; Fahrzeuge eintragen: Dispo, Wagenmeister, Admin; Gleise und Weichen ändern: Dispo, Admin): Fahrzeuge auf Gleise setzen, umsetzen, sortieren, im Gleis frei verschieben (mit Lücken); fremde Fahrzeuge nur mit Freitext und Länge; Vorschläge aus Meldezetteln
+- Abstellplan Göppingen (ansehen: alle; Fahrzeuge eintragen: Dispo, Wagenmeister, Admin; Gleise, Weichen und Farben ändern: Dispo, Admin): Fahrzeuge auf Gleise setzen, umsetzen, sortieren, im Gleis frei verschieben (mit Lücken); eigene Farben je Fahrzeug oder Gruppe mit Bedeutung in der Legende; fremde Fahrzeuge nur mit Freitext und Länge; Vorschläge aus Meldezetteln
   Abstellung (Betriebsstelle Göppingen/TGO); Fahrzeuge abgeschlossener Züge gelten als „vermutlich abgefahren“, bis Dispo oder Wagenmeister bestätigt;
   Gleisauswahl, Bezeichnung, Nutzlänge; Weichenlage, Grundstellung und „nicht benutzbar“ (nur eigene Weichen, nicht die des Fahrdienstleiters); Verlauf. Zeichnung: `backend/gleisplan.py`.
   Reine Anzeige: stellt keine Weichen und ist kein Nachweis für ein freies Gleis

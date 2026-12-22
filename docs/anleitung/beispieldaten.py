@@ -26,6 +26,8 @@ J(d.post('/abstellplan/fremd',json=dict(text='Fremder Kesselwagen',laenge=12.5,g
 for g,l in (('30',210),('31',240),('32',260),('36',190)): J(a.put('/abstellplan/gleise/'+g,json=dict(name=g,laenge=l,aktiv=True)))
 J(d.put('/abstellplan/weichen/102',json=dict(name='102',lage=0,grund=0))); J(d.put('/abstellplan/weichen/106',json=dict(name='106',gesperrt=True)))
 J(d.post('/abstellplan/verschieben',json=dict(gleis='36',fahrzeuge=K('w',*fc[:2]),ort=.35)))   # zeigt eine Lücke
+J(d.post('/abstellplan/farbe',json=dict(fahrzeuge=K('w',*fc[:2]),farbe=5))); J(d.post('/abstellplan/farbe',json=dict(fahrzeuge=K('w',*fc[3:5]),farbe=4)))
+J(d.put('/abstellplan/farben',json=dict(texte=['','','','Firma Muster','Eigene Wagen','','',''])))
 h=datetime.date.today(); iso=lambda n:(h+datetime.timedelta(n)).isoformat()
 def Z(c,zug,tag,von,nach,ws,loks=(),lad=0,minb=65,abst=None,vorb=None,name=''):
     dd=dict(zug=zug,datum=iso(tag),name=name,von=von,nach=nach,minbrh=minb,vmax=100,bremsstellung='P',gefahrgut=False,wagons=[dict(id=i,lad=lad,abst=dict(fest=True) if j<2 else {}) for j,i in enumerate(ws)],loks=[dict(id=i) for i in loks],abst=abst or dict(sich='druck'),vorb=vorb or {})

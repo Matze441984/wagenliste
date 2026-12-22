@@ -1,5 +1,5 @@
 'use strict';
-// ================= Abstellplan Göppingen (ansehen: alle, Fahrzeuge: Dispo/Wagenmeister/Admin, Gleise und Weichen: Dispo/Admin) =================
+// ================= Abstellplan Göppingen (ansehen: alle, Fahrzeuge: Dispo/Wagenmeister/Admin, Gleise, Weichen und Farben: Dispo/Admin) =================
 // Nutzt die Helfer aus app.js. Zeichnung und Zustand kommen fertig vom Server (/api/abstellplan).
 const PL = { sel: new Map(), akt: '30', q: '', ende: 'rechts', wahl: false }; // sel: Schlüssel (w12 Wagen, l3 Lok, f4 fremd) -> Fahrzeug
 const PRI = { W: [-1, 0], E: [1, 0], NE: [.62, -.78], NW: [-.62, -.78], SE: [.62, .78], SW: [-.62, .78] };
@@ -10,7 +10,7 @@ async function planView(app) {
   <p class="muted" style="margin-top:0">Zeigt, was Dispo und Wagenmeister eingetragen haben. Kein Nachweis, dass ein Gleis frei ist. Weichen werden hier nur eingetragen, nicht gestellt.</p>
   <div id="ptr"></div><div id="psel" class="planbar" hidden></div>
   <div class="card"><div id="pkopf"></div><div class="scroll"><svg id="ps" class="plan" viewBox="0 15 1800 625" font-family="system-ui,sans-serif"></svg></div>
-   <div class="muted planleg"><i class="fw"></i>Wagen<i class="fs"></i>offener Schaden<i class="fe"></i>in einem Zug eingeplant<i class="fa"></i>vermutlich abgefahren<i class="fl"></i>Lok<i class="wl"></i>eingetragene Weichenlage<i class="wq"></i>Lage nicht eingetragen<i class="wx"></i>Weiche nicht benutzbar</div></div>
+   <div class="muted planleg"><i class="fw"></i>Wagen<i class="fs"></i>offener Schaden<i class="fe"></i>in einem Zug eingeplant<i class="fa"></i>vermutlich abgefahren<i class="fl"></i>Lok<i class="wl"></i>eingetragene Weichenlage<i class="wq"></i>Lage nicht eingetragen<i class="wx"></i>Weiche nicht benutzbar<span id="pfl"></span></div></div>
   <div class="card" id="pd"></div><div id="pweg"></div><div id="pvor"></div>
   <details class="card" id="pv"><summary><b>Verlauf</b></summary><input id="pvq" placeholder="Wagennummer, Gleis, Weiche oder Name" style="max-width:340px;margin:8px 0"><div id="pvl"></div></details>`);
   const da = () => $('#ps') && route()[0] === 'abstellplan';
@@ -22,7 +22,9 @@ async function planView(app) {
   const bloecke = fs => { const b = []; for (const f of fs) { const g = gruppe(f.key), v = b[b.length - 1]; if (g && v && v.g === g) v.fs.push(f); else b.push({ g, fs: [f] }); } b.forEach(x => { x.ganz = !!x.g && x.fs.length === x.g.fz.length && x.fs.every((f, i) => !i || f.ort - x.fs[i - 1].ort - x.fs[i - 1].breite < 1e-4); }); return b; };
   const nr = f => f.fremd ? f.nummer : fmtN(f.nummer), nmr = f => esc(nr(f)); // Freitext nie als Wagennummer formatieren, in HTML immer nmr()
   const m0 = x => Math.round(x).toLocaleString('de-DE');
-  const klasse = f => f.weg ? 'fa' : f.schaeden ? 'fs' : f.eingeplant ? 'fe' : f.lok ? 'fl' : 'fw';
+  // Eigene Farbe (c1 bis c8) ersetzt nur Blau und Schwarz, der Zustand (fa/fs/fe) bleibt dann als Streifen sichtbar
+  const zust = f => f.weg ? 'fa' : f.schaeden ? 'fs' : f.eingeplant ? 'fe' : '';
+  const klasse = f => f.farbe ? `fc c${f.farbe} ${zust(f) && 'z' + zust(f)}` : zust(f) || (f.lok ? 'fl' : 'fw'), farbName = f => { const c = f.farbe && P.farben[f.farbe - 1]; return c && (c.text || c.name); };
   const zugl = z => z.id ? `<a href="#/zug/${z.id}">${esc(z.titel)}</a>` : esc(z.titel);
   const info = f => [f.schaeden ? `${f.schaeden} offene${f.schaeden > 1 ? ' Schäden' : 'r Schaden'}` : '', f.weg ? 'vermutlich abgefahren: ' + f.weg.titel : '', f.eingeplant ? 'eingeplant: ' + f.eingeplant.titel : ''].filter(Boolean);
   const lageT = (id, l) => l == null ? 'nicht eingetragen' : BW(id).schenkel[l].text;
@@ -79,6 +81,27 @@ async function planView(app) {
     $('#ws', d).onclick = async () => { if (await put({ name: $('#wn', d).value, grund: $('#wg', d).value === '' ? null : +$('#wg', d).value, gesperrt: $('#wx', d).checked }, 'Gespeichert')) closeModal(); };
   }
 
+  function farbeDlg() {
+    const ks = [...PL.sel.keys()], n = ks.length; if (!n) return closeModal();
+    const d = modal(`<h2>Farbe für ${n} ${n > 1 ? 'Fahrzeuge' : 'Fahrzeug'}</h2><p class="muted">Schaden, eingeplant und abgefahren bleiben als Streifen sichtbar. Bei festen Gruppen gilt die Farbe für alle Fahrzeuge.</p>
+     <div class="farben">${P.farben.map(c => `<button class="fc c${c.id}" data-c="${c.id}"><b>${esc(c.name)}</b>${c.text ? `<br>${esc(c.text)}` : ''}</button>`).join('')}</div>
+     <p class="row"><button class="sec" data-c="">Standard</button><button class="sec" id="fbd">Bedeutungen ändern</button><button class="sec" id="fzu">Abbrechen</button></p>`);
+    $$('[data-c]', d).forEach(b => b.onclick = async () => { if (await tu('farbe', { fahrzeuge: ks, farbe: +b.dataset.c || null }, b.dataset.c ? 'Farbe gesetzt' : 'Standardfarbe gesetzt')) { closeModal(); PL.sel.clear(); draw(); } });
+    $('#fbd', d).onclick = () => farbTexteDlg(farbeDlg); $('#fzu', d).onclick = closeModal;
+  }
+  function farbTexteDlg(zurueck) {
+    const d = modal(`<h2>Bedeutung der Farben</h2><p class="muted">Steht in der Legende unter dem Plan. Leer lassen, wenn die Farbe keine feste Bedeutung hat.</p>
+     ${P.farben.map(c => `<div class="glied"><i class="fc c${c.id} fprobe"></i><label for="ft${c.id}" style="width:80px;margin:0">${esc(c.name)}</label><input id="ft${c.id}" class="ft" maxlength="40" style="flex:1;min-width:150px" value="${esc(c.text)}"></div>`).join('')}
+     <p class="row"><button id="fts">Speichern</button><button class="sec" id="ftz">Abbrechen</button></p>`);
+    const raus = () => zurueck ? zurueck() : closeModal();
+    $('#ftz', d).onclick = raus; $('#fts', d).onclick = async () => { if (await tu('farben', { texte: $$('.ft', d).map(i => i.value) }, 'Gespeichert', 'PUT')) raus(); };
+  }
+  function farbLegende() {
+    const da1 = new Set(P.fahrzeuge.map(f => f.farbe));
+    $('#pfl').innerHTML = P.farben.filter(c => c.text || da1.has(c.id)).map(c => `<span class="fle"><i class="fc c${c.id}"></i>${esc(c.text || c.name)}</span>`).join('') + (P.darf ? ' <button class="sec sm" id="pfb">Farben benennen</button>' : '');
+    if ($('#pfb')) $('#pfb').onclick = () => farbTexteDlg();
+  }
+
   // Fremdes Fahrzeug nur mit Freitext und Länge (f: vorhandenes ändern), von hier aus auch Neuanlage in der Datenbank
   function fremdDlg(f, text = '') {
     const d = modal(`<h2>${f ? 'Fremdes Fahrzeug ändern' : 'Fahrzeug eintragen'}</h2><p class="muted">Fremde Wagen und Loks ohne Stammdaten: Freitext und Länge genügen.</p>
@@ -117,6 +140,7 @@ async function planView(app) {
   function draw() {
     if (!da() || !P || zieht) return; // beim Ziehen nicht neu zeichnen
     const qd = digits(PL.q), ql = PL.q.trim().toLowerCase(), passt = f => !ql || (qd && digits(f.nummer).includes(qd)) || (f.nummer + ' ' + (f.gattung || '') + ' ' + (gruppe(f.key)?.name || '')).toLowerCase().includes(ql);
+    farbLegende();
     const aktiv = k => G(k).aktiv, pw = P.prellbock, pgl = pw.gleis;
     // Strecke vom Prellbock über die eingetragenen Weichenlagen
     const weg42 = 'M1300 360' + pw.weichen.map(k => `L${BW(k).x} ${BW(k).y}`).join('');
@@ -127,7 +151,7 @@ async function planView(app) {
       const bt = g.aktiv && (g.laenge || fs.length) ? (zu ? '⚠ ' : '') + (g.laenge ? `${m0(s)}/${m0(g.laenge)} m` : `${m0(s)} m`) : '', eng = g.name.length * 12 + bt.length * 9 + 12 > br; // zu eng: Länge unter das Gleis
       h += `<g class="gl ${b.id === PL.akt && !PL.wahl ? 'on' : ''} ${g.aktiv ? '' : 'aus'}" data-g="${esc(b.id)}"><rect class="hit" x="${b.x0 - 4}" y="${b.y - 32}" width="${br + 8}" height="46" rx="6"/><path class="g" d="${b.pfad}"/><text class="nr" ${g.name.length * 12 > br ? `x="${b.x1}" text-anchor="end"` : `x="${b.x0 + 2}"`} y="${b.y - 13}">${esc(g.name)}</text>`;
       if (bt) h += `<text class="bel ${zu ? 'v' : ''}" x="${b.x1 - 2}" y="${b.y + (eng ? 25 : -13)}" text-anchor="end">${bt}</text>`;
-      for (const w of fs) { h += `<rect class="f ${klasse(w)} ${PL.sel.has(w.key) ? 'sel' : ''} ${passt(w) ? '' : 'dim'}" data-f="${w.key}" x="${b.x0 + w.ort * br}" y="${b.y - 8}" width="${w.breite * br}" height="16" rx="3"><title>${esc([nr(w), w.gattung, gruppe(w.key)?.name, ...info(w)].filter(Boolean).join(' · '))}</title></rect>`; }
+      for (const w of fs) { h += `<rect class="f ${klasse(w)} ${PL.sel.has(w.key) ? 'sel' : ''} ${passt(w) ? '' : 'dim'}" data-f="${w.key}" x="${b.x0 + w.ort * br}" y="${b.y - 8}" width="${w.breite * br}" height="16" rx="3"><title>${esc([nr(w), w.gattung, gruppe(w.key)?.name, farbName(w), ...info(w)].filter(Boolean).join(' · '))}</title></rect>`; if (w.farbe && zust(w)) h += `<rect class="streif ${zust(w)}" x="${b.x0 + w.ort * br + .5}" y="${b.y + 2}" width="${Math.max(0, w.breite * br - 1)}" height="5.5"/>`; }
       for (const x of bloecke(fs)) if (x.ganz) h += `<rect class="grr" x="${b.x0 + x.fs[0].ort * br - 1}" y="${b.y - 11}" width="${x.fs.reduce((a, f) => a + f.breite, 0) * br + 2}" height="22" rx="5"/>`;
       h += '</g>';
     }
@@ -174,9 +198,10 @@ async function planView(app) {
     b.innerHTML = `<b>${nurG ? 'Gruppe ' + esc(g.name) : n + ' ausgewählt'}</b> <span class="muted">${m0(lang(fs))} m · ${fs.slice(0, 3).map(f => nmr(f)).join(', ')}${n > 3 ? ' …' : ''}</span><span class="sp" style="flex:1"></span>
      <select id="pz" aria-label="Zielgleis" style="width:auto"><option value="">nach Gleis …</option>${P.gleise.filter(g => g.aktiv).map(g => `<option value="${esc(g.id)}">Gleis ${esc(g.name)}</option>`).join('')}</select>
      <select id="pe" aria-label="Seite" style="width:auto"><option value="links">links anstellen</option><option value="rechts">rechts anstellen</option></select>
-     ${nurG && hier ? '<button class="sec" id="pdr">⇄ Gruppe drehen</button>' : ''}${imPlan.length ? '<button class="sec" id="pw">Vom Gleis nehmen</button>' : ''}<button class="sec" id="px">Auswahl aufheben</button>`;
+     ${nurG && hier ? '<button class="sec" id="pdr">⇄ Gruppe drehen</button>' : ''}${imPlan.length ? '<button class="sec" id="pw">Vom Gleis nehmen</button>' : ''}${P.darf ? '<button class="sec" id="pfa">Farbe</button>' : ''}<button class="sec" id="px">Auswahl aufheben</button>`;
     $('#pe').value = PL.ende; $('#pe').onchange = e => { PL.ende = e.target.value; };
     $('#pz').onchange = e => { if (e.target.value) setzen(selKeys(), e.target.value); };
+    if ($('#pfa')) $('#pfa').onclick = farbeDlg;
     if ($('#pdr')) $('#pdr').onclick = () => tu('reihenfolge', { gleis: hier.fs[0].gleis, fahrzeuge: bloecke(auf(hier.fs[0].gleis)).flatMap(x => { const k = x.fs.map(f => f.key); return x.g === g ? k.reverse() : k; }) }, 'Gruppe gedreht');
     if ($('#pw')) $('#pw').onclick = async () => { if (confirm(`${imPlan.length} ${imPlan.length > 1 ? 'Fahrzeuge' : 'Fahrzeug'} aus dem Plan nehmen?`)) await weg(imPlan, false); };
     $('#px').onclick = () => { PL.sel.clear(); draw(); };

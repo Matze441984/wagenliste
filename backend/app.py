@@ -75,6 +75,11 @@ END $$;
 CREATE TABLE IF NOT EXISTS gruppen(id serial PRIMARY KEY, name text NOT NULL, updated_by text);   -- fest gekuppelte Fahrzeuge, z. B. Maschinen
 CREATE TABLE IF NOT EXISTS gruppen_fz(gruppe_id int NOT NULL REFERENCES gruppen(id) ON DELETE CASCADE, pos int NOT NULL,
   wagon_id int UNIQUE REFERENCES wagons(id) ON DELETE CASCADE, loco_id int UNIQUE REFERENCES locos(id) ON DELETE CASCADE, CHECK (num_nonnulls(wagon_id, loco_id) = 1));
+ALTER TABLE wagons ADD COLUMN IF NOT EXISTS farbe int;   -- eigene Farbe im Abstellplan (Nummer aus FARBEN), leer = Standard
+ALTER TABLE locos ADD COLUMN IF NOT EXISTS farbe int;
+ALTER TABLE plan_fremd ADD COLUMN IF NOT EXISTS farbe int;
+ALTER TABLE gruppen ADD COLUMN IF NOT EXISTS farbe int;
+CREATE TABLE IF NOT EXISTS plan_farben(id int PRIMARY KEY, text text NOT NULL);   -- Bedeutung der Farben für die Legende
 ALTER TABLE plan_stand ADD COLUMN IF NOT EXISTS ort double precision;   -- linke Kante im Gleis, 0 = linkes, 1 = rechtes Ende
 CREATE TABLE IF NOT EXISTS plan_gleise(id text PRIMARY KEY, name text NOT NULL, laenge numeric, aktiv boolean NOT NULL);
 CREATE TABLE IF NOT EXISTS plan_weichen(id text PRIMARY KEY, name text NOT NULL, lage int, grund int, gesperrt boolean NOT NULL DEFAULT false);
@@ -825,8 +830,10 @@ HEUTE = "to_char(now() AT TIME ZONE 'Europe/Berlin','YYYY-MM-DD')"
 PSEL = """SELECT p.gleis,p.pos,p.ort,p.seit,p.wer,p.weg_zug, COALESCE('w'||p.wagon_id,'l'||p.loco_id,'f'||p.fremd_id) AS key,
   COALESCE(w.nummer,l.nummer,x.text) AS nummer,
   CASE WHEN l.id IS NOT NULL THEN COALESCE(NULLIF(l.name,''),'Lok') WHEN x.id IS NOT NULL THEN CASE WHEN x.lok THEN 'fremde Lok' ELSE 'fremder Wagen' END ELSE w.gattung END AS gattung,
-  COALESCE(w.laenge,l.laenge,x.laenge) AS laenge, (l.id IS NOT NULL OR COALESCE(x.lok,false)) AS lok, x.id IS NOT NULL AS fremd
-  FROM plan_stand p LEFT JOIN wagons w ON w.id=p.wagon_id LEFT JOIN locos l ON l.id=p.loco_id LEFT JOIN plan_fremd x ON x.id=p.fremd_id"""
+  COALESCE(w.laenge,l.laenge,x.laenge) AS laenge, (l.id IS NOT NULL OR COALESCE(x.lok,false)) AS lok, x.id IS NOT NULL AS fremd, COALESCE(gr.farbe,w.farbe,l.farbe,x.farbe) AS farbe
+  FROM plan_stand p LEFT JOIN wagons w ON w.id=p.wagon_id LEFT JOIN locos l ON l.id=p.loco_id LEFT JOIN plan_fremd x ON x.id=p.fremd_id
+  LEFT JOIN gruppen_fz gf ON gf.wagon_id=p.wagon_id OR gf.loco_id=p.loco_id LEFT JOIN gruppen gr ON gr.id=gf.gruppe_id"""
+FARBEN = ['Grün', 'Hellgrün', 'Türkis', 'Hellblau', 'Lila', 'Pink', 'Gelb', 'Braun']   # Nummer ab 1; Farbwerte in style.css (.c1 bis .c8)
 
 def ort_rechnen(fs, g):
     """Setzt ort und breite (Anteil am Gleis, 0 bis 1) der Fahrzeuge eines Gleises in ihrer Reihenfolge: ohne Überlappung, ohne ort direkt hinter
@@ -923,8 +930,8 @@ def abstellplan(u=Depends(user)):
             m['ziel'] = gleis_aus_text(m['gleis'], gl); m['steht'] = steht.get(m['key'])
             if m['steht'] and m['steht'] == m['ziel']: continue
             m['zug'] = zug(dict(id=m['zug_id'], titel=m.pop('titel'), created_by_id=m.pop('created_by_id'))); vor.append(m)
-    wege, ziel = prellbock_weg(we)
-    return _num(dict(darf=darf, darf_fz=darf_fz, bild=dict(gleise=gleisplan.GLEISE, weichen=gleisplan.WEICHEN, verbindungen=gleisplan.VERBINDUNGEN, texte=gleisplan.TEXTE),
+    wege, ziel = prellbock_weg(we); ft = {r['id']: r['text'] for r in q('SELECT * FROM plan_farben')}
+    return _num(dict(farben=[dict(id=i, name=n, text=ft.get(i, '')) for i, n in enumerate(FARBEN, 1)], darf=darf, darf_fz=darf_fz, bild=dict(gleise=gleisplan.GLEISE, weichen=gleisplan.WEICHEN, verbindungen=gleisplan.VERBINDUNGEN, texte=gleisplan.TEXTE),
                      gleise=gl, weichen=we, prellbock=dict(weichen=wege, gleis=ziel), fahrzeuge=fz, vorschlaege=vor, gruppen=[g for g in gruppen_lesen(q) if len(g['fz']) > 1]))
 
 class Fahrzeuge(BaseModel):
@@ -941,6 +948,12 @@ class Verschieben(Reihe):
 
 class Entfernen(Fahrzeuge):
     abgefahren: bool = False
+
+class Farbe(Fahrzeuge):
+    farbe: Optional[int] = Field(None, ge=1, le=len(FARBEN))
+
+class FarbTexte(BaseModel):
+    texte: list[str] = Field(min_length=len(FARBEN), max_length=len(FARBEN))
 
 class GleisPatch(BaseModel):
     name: str; laenge: Optional[float] = None; aktiv: bool
@@ -1128,6 +1141,33 @@ def plan_name(name, id, alle):
     if not n or len(n) > 20: raise HTTPException(400, 'Bezeichnung: 1 bis 20 Zeichen')
     if any(n.lower() in (x['name'].lower(), x['id'].lower()) for x in alle if x['id'] != id): raise HTTPException(400, 'Bezeichnung ist schon vergeben')
     return n
+
+@app.post('/api/abstellplan/farbe')
+def plan_farbe(b: Farbe, u=Depends(dispo)):
+    """Farbe der Fahrzeuge setzen (None = Standard). Mitglieder einer festen Gruppe: Farbe gilt für die ganze Gruppe."""
+    ks = fz_keys(b); ids = {a: [int(k[1:]) for k in ks if k[0] == a] for a in 'wlf'}
+    with pool.connection() as c:
+        run = plan_sperre(c); fs = {}
+        for a, t, n in (('w', 'wagons', 'nummer'), ('l', 'locos', 'nummer'), ('f', 'plan_fremd', 'text')):
+            for r in run(f'UPDATE {t} SET farbe=%s WHERE id=ANY(%s) RETURNING id,{n} AS nummer', (b.farbe, ids[a])): fs[f"{a}{r['id']}"] = dict(key=a, nummer=r['nummer'])
+        if len(fs) != len(ks): raise HTTPException(409, 'Der Plan wurde inzwischen geändert – bitte neu laden')
+        gs = run('UPDATE gruppen SET farbe=%s WHERE id IN (SELECT gruppe_id FROM gruppen_fz WHERE wagon_id=ANY(%s) OR loco_id=ANY(%s)) RETURNING id,name', (b.farbe, ids['w'], ids['l']))
+        for t, sp in (('wagons', 'wagon_id'), ('locos', 'loco_id')):   # in Gruppen zählt nur die Gruppenfarbe
+            for r in run(f'UPDATE {t} t SET farbe=NULL FROM gruppen_fz g WHERE g.{sp}=t.id AND g.gruppe_id=ANY(%s) RETURNING t.id', ([g['id'] for g in gs],)): fs.pop(f"{t[0]}{r['id']}", None)
+        wer = ', '.join([f"Gruppe {g['name']}" for g in gs] + ([nummern([fs[k] for k in ks if k in fs])] if fs else []))
+        plan_log(c, u, 'Farbe', f"{wer}: {FARBEN[b.farbe - 1] if b.farbe else 'Standardfarbe'}")
+    return {}
+
+@app.put('/api/abstellplan/farben')
+def plan_farbtexte(b: FarbTexte, u=Depends(dispo)):
+    ts = [' '.join(t.split()) for t in b.texte]
+    if any(len(t) > 40 for t in ts): raise HTTPException(400, 'Bedeutung: höchstens 40 Zeichen')
+    with pool.connection() as c:
+        run = plan_sperre(c); alt = {r['id']: r['text'] for r in run('SELECT * FROM plan_farben')}
+        neu = [(i, t) for i, t in enumerate(ts, 1) if t != alt.get(i, '')]
+        for i, t in neu: c.execute('INSERT INTO plan_farben VALUES(%s,%s) ON CONFLICT(id) DO UPDATE SET text=excluded.text', (i, t))
+        if neu: plan_log(c, u, 'Farbe', 'Bedeutung: ' + ', '.join(f"{FARBEN[i - 1]} = {t or 'ohne'}" for i, t in neu))
+    return {}
 
 @app.put('/api/abstellplan/gleise/{gid}')
 def plan_gleis(gid: str, b: GleisPatch, u=Depends(dispo)):

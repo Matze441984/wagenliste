@@ -47,7 +47,7 @@ async function boot() { try { ME = await api('/me'); } catch { ME = null; } rend
 
 function layout(active, body) {
   const t = (k, l) => `<a href="#/${k}" class="${active === k ? 'on' : ''}">${l}</a>`;
-  return `<header class="top"><b>🚂 Wagenliste</b>${t('start', 'Start')}${t('zuege', 'Züge')}${istDispo() ? t('dispo', 'Dispo') : ''}${t('abstellplan', 'Abstellplan')}${t('wagen', 'Wagen')}${t('loks', 'Loks')}${istWM() ? t('schaeden', 'Schäden') : ''}${t('schaden', 'Schadcodes')}${ME.role === 'admin' ? t('benutzer', 'Benutzer') : ''}<span class="sp"></span>${t('konto', esc(ME.name))}</header><main>${body}</main>`;
+  return `<header class="top"><b>🚂 Wagenliste</b>${t('start', 'Start')}${t('zuege', 'Züge')}${istDispo() ? t('dispo', 'Dispo') : ''}${t('abstellplan', 'Abstellplan')}${t('wagen', 'Wagen')}${t('loks', 'Loks')}${istWM() ? t('schaeden', 'Schäden') : ''}${t('schaden', 'Schadcodes')}${ME.role === 'admin' ? t('benutzer', 'Benutzer') : ''}<span class="sp"></span><a href="/Bedienungsanleitung.pdf" target="_blank" rel="noopener" title="Bedienungsanleitung (PDF)">Hilfe</a>${t('konto', esc(ME.name))}</header><main>${body}</main>`;
 }
 
 function render() {

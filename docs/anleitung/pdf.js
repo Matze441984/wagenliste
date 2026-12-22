@@ -1,6 +1,6 @@
-// anleitung.html -> ../Bedienungsanleitung.pdf; Kapitelnummern und Seitenzahlen im Inhalt werden hier eingesetzt
+// anleitung.html -> frontend/Bedienungsanleitung.pdf; Kapitelnummern und Seitenzahlen im Inhalt werden hier eingesetzt
 const {chromium}=require('playwright'),fs=require('fs'),{execFileSync}=require('child_process');
-(async()=>{const D=__dirname,out=D+'/../Bedienungsanleitung.pdf',b=await chromium.launch(),p=await b.newPage();let seiten=[];
+(async()=>{const D=__dirname,out=D+'/../../frontend/Bedienungsanleitung.pdf',b=await chromium.launch(),p=await b.newPage();let seiten=[];
 let roh=fs.readFileSync(D+'/anleitung.html','utf8'),n=0,kap=[];roh=roh.replace(/<h2( class="neu")?>(.*?)<\/h2>/g,(m,c,t)=>{n++;kap.push(`${n} ${t}`);return `<h2${c||''} id="k${n}">${n} ${t}</h2>`});
 for(let r=0;r<2;r++){fs.writeFileSync(D+'/_tmp.html',roh.replace('<!--TOC-->',kap.map((t,i)=>`<a href="#k${i+1}"><span>${t}</span><span>${seiten[i]||'0'}</span></a>`).join('')));
 await p.goto('file://'+D+'/_tmp.html');const fehlt=await p.evaluate(()=>[...document.images].filter(i=>!i.naturalWidth).map(i=>i.src));if(fehlt.length)throw Error('Bild fehlt '+fehlt);

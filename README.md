@@ -1,7 +1,7 @@
 # Wagenliste (Rohfassung)
 
 Web-App zum Schreiben von Wagenlisten mit PDF-Export: Wagenliste, Bremszettel, Meldezettel Abstellung, Meldezettel Zugvorbereitung.
-Zentrale Wagen-/Lok-Datenbank (PostgreSQL), Benutzerkonten (Admin/Benutzer), Schadcode-Suche (AVV Anlage 9, Stand 1.1.2026).
+Zentrale Wagen-/Lok-Datenbank (PostgreSQL), Benutzerkonten mit Rollen, Schadcode-Suche (AVV Anlage 9, Stand 1.1.2026).
 
 ## Erstinstallation auf dem Server (empfohlen)
     ./setup.sh            # geführt: Domain, Port, Admin, Backup-Cron, SSH-Schlüssel + GitHub-Secrets
@@ -24,6 +24,10 @@ Backup: `docker compose exec db pg_dump -U wagenliste wagenliste > backup.sql`
 ## Funktionen
 - Wagen/Loks mit Prüfziffer-Kontrolle (ungültige Nummer wird nicht gespeichert), Bremsart fest / Lastwechsel / automatisch
 - Schadnotizen am Wagen (offen/behoben, wer/wann), Warnung beim Einstellen eines Wagens mit offenem Schaden
+- Rollen: Benutzer, Wagenmeister (zusätzlich Übersicht aller Schadmeldungen), Dispo (sieht alles, ändert nichts), Admin
+- Züge bearbeitet nur der Ersteller (oder ein Admin). Andere sehen sie mit dem Recht „Alle Wagenlisten sehen“ (Benutzerverwaltung), Dispo und Admin immer
+- Abschließen friert Stammdaten und Berechnung eines Zuges ein; Wieder öffnen wird protokolliert
+- Zugübersicht mit Filter nach Zugnummer, Wagennummer, Datum, Ersteller und Status
 - Zug zusammenstellen, sortieren, als Vorlage kopieren; Summen, Bremshundertstel, fehlende Bremshundertstel
 - Handbremse: bodenbedienbar → „(H)“, bühnenbedient → „H“, plus Festhaltekraft in kN in den Bemerkungen
 - Abstellzettel: nur Wagenzug (ohne Lok); mehr als 10 Wagen → weitere Blätter

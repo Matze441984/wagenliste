@@ -5,6 +5,8 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const num = v => { if (v === '' || v == null) return null; const n = parseFloat(String(v).replace(',', '.')); return isNaN(n) ? null : n; };
 const fmtDe = (x, d = 1) => x == null ? '' : Number(x).toFixed(d).replace('.', ',');
 let ME = null, CAT = null;
+const ROLLEN = { user: 'Benutzer', wagenmeister: 'Wagenmeister', dispo: 'Dispo (nur lesen)', admin: 'Admin' };
+const darfSchreiben = () => ME.role !== 'dispo', istWM = () => ME.role === 'admin' || ME.role === 'wagenmeister', siehtAlle = () => ME.role === 'admin' || ME.role === 'dispo' || ME.alle_listen;
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 
@@ -45,7 +47,7 @@ async function boot() { try { ME = await api('/me'); } catch { ME = null; } rend
 
 function layout(active, body) {
   const t = (k, l) => `<a href="#/${k}" class="${active === k ? 'on' : ''}">${l}</a>`;
-  return `<header class="top"><b>🚂 Wagenliste</b>${t('zuege', 'Züge')}${t('wagen', 'Wagen')}${t('loks', 'Loks')}${t('schaden', 'Schadcodes')}${ME.role === 'admin' ? t('benutzer', 'Benutzer') : ''}<span class="sp"></span>${t('konto', esc(ME.name))}</header><main>${body}</main>`;
+  return `<header class="top"><b>🚂 Wagenliste</b>${t('zuege', 'Züge')}${t('wagen', 'Wagen')}${t('loks', 'Loks')}${istWM() ? t('schaeden', 'Schäden') : ''}${t('schaden', 'Schadcodes')}${ME.role === 'admin' ? t('benutzer', 'Benutzer') : ''}<span class="sp"></span>${t('konto', esc(ME.name))}</header><main>${body}</main>`;
 }
 
 function render() {
@@ -54,7 +56,7 @@ function render() {
   if (!ME) return loginView(app);
   const [a, id] = route();
   if (a === 'zug' && id) return trainView(app, +id);
-  const views = { zuege: trainsView, wagen: wagonsView, loks: locosView, schaden: damageSearchView, benutzer: usersView, konto: accountView, tabelle: tabelleView };
+  const views = { zuege: trainsView, wagen: wagonsView, loks: locosView, schaden: damageSearchView, schaeden: damagesView, benutzer: usersView, konto: accountView, tabelle: tabelleView };
   (views[a] || trainsView)(app);
 }
 
@@ -80,17 +82,17 @@ async function accountView(app) {
 async function usersView(app) {
   if (ME.role !== 'admin') { location.hash = '#/zuege'; return; }
   const us = await api('/users');
-  app.innerHTML = layout('benutzer', `<h1>Benutzer</h1><div class="card tablew"><table><tr><th>Benutzername</th><th>Name</th><th>Rolle</th><th>Aktiv</th><th>Neues Passwort</th><th></th></tr>
-  ${us.map(u => `<tr data-id="${u.id}"><td>${esc(u.username)}</td><td><input class="n" value="${esc(u.name)}"></td><td><select class="r"><option ${u.role === 'user' ? 'selected' : ''} value="user">Benutzer</option><option ${u.role === 'admin' ? 'selected' : ''} value="admin">Admin</option></select></td><td><input type="checkbox" class="a" ${u.active ? 'checked' : ''}></td><td><input class="p" type="password" placeholder="leer = unverändert" autocomplete="new-password"></td><td><button class="sm sv">Speichern</button></td></tr>`).join('')}</table></div>
-  <div class="card"><h2>Neuer Benutzer</h2><div class="grid"><div><label>Benutzername</label><input id="nu" autocapitalize="off"></div><div><label>Name (Druckschrift)</label><input id="nn"></div><div><label>Passwort (min. 8)</label><input id="np" type="password" autocomplete="new-password"></div><div><label>Rolle</label><select id="nr"><option value="user">Benutzer</option><option value="admin">Admin</option></select></div></div><p><button id="add">Anlegen</button></p></div>`);
-  $$('.sv').forEach(b => b.onclick = () => { const tr = b.closest('tr'); run(async () => { await api('/users/' + tr.dataset.id, { method: 'PUT', body: { name: $('.n', tr).value, role: $('.r', tr).value, active: $('.a', tr).checked, password: $('.p', tr).value || null } }); toast('Gespeichert'); }); });
-  $('#add').onclick = () => run(async () => { await api('/users', { method: 'POST', body: { username: $('#nu').value, name: $('#nn').value || $('#nu').value, password: $('#np').value, role: $('#nr').value } }); toast('Angelegt'); render(); });
+  app.innerHTML = layout('benutzer', `<h1>Benutzer</h1><div class="card tablew"><table><tr><th>Benutzername</th><th>Name</th><th>Rolle</th><th>Alle Wagenlisten sehen</th><th>Aktiv</th><th>Neues Passwort</th><th></th></tr>
+  ${us.map(u => `<tr data-id="${u.id}"><td>${esc(u.username)}</td><td><input class="n" value="${esc(u.name)}"></td><td><select class="r">${Object.entries(ROLLEN).map(([k, l]) => `<option value="${k}" ${u.role === k ? 'selected' : ''}>${l}</option>`).join('')}</select></td><td><input type="checkbox" class="al" ${u.alle_listen ? 'checked' : ''}></td><td><input type="checkbox" class="a" ${u.active ? 'checked' : ''}></td><td><input class="p" type="password" placeholder="leer = unverändert" autocomplete="new-password"></td><td><button class="sm sv">Speichern</button></td></tr>`).join('')}</table></div>
+  <div class="card"><h2>Neuer Benutzer</h2><div class="grid"><div><label>Benutzername</label><input id="nu" autocapitalize="off"></div><div><label>Name (Druckschrift)</label><input id="nn"></div><div><label>Passwort (min. 8)</label><input id="np" type="password" autocomplete="new-password"></div><div><label>Rolle</label><select id="nr">${Object.entries(ROLLEN).map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select></div><div><label><input type="checkbox" id="nal"> Alle Wagenlisten sehen</label></div></div><p class="muted">Admin und Dispo sehen immer alle Wagenlisten. Benutzer und Wagenmeister sehen ohne das Häkchen nur ihre eigenen. Bearbeiten darf nur der Ersteller oder ein Admin.</p><p><button id="add">Anlegen</button></p></div>`);
+  $$('.sv').forEach(b => b.onclick = () => { const tr = b.closest('tr'); run(async () => { await api('/users/' + tr.dataset.id, { method: 'PUT', body: { name: $('.n', tr).value, role: $('.r', tr).value, active: $('.a', tr).checked, alle_listen: $('.al', tr).checked, password: $('.p', tr).value || null } }); toast('Gespeichert'); }); });
+  $('#add').onclick = () => run(async () => { await api('/users', { method: 'POST', body: { username: $('#nu').value, name: $('#nn').value || $('#nu').value, password: $('#np').value, role: $('#nr').value, alle_listen: $('#nal').checked } }); toast('Angelegt'); render(); });
 }
 
 // ================= Wagen =================
 const BREMS = { fest: 'fest', lastwechsel: 'Lastwechsel', automatisch: 'automatisch' };
 async function wagonsView(app) {
-  app.innerHTML = layout('wagen', `<h1>Wagen</h1><div class="row" style="margin-bottom:10px"><input id="q" placeholder="Nummer oder Gattung suchen" style="max-width:320px"><button id="new">+ Neuer Wagen</button>${ME.role === 'admin' ? '<a class="btn sec" href="/api/admin/wagons.csv" download="wagen.csv">CSV exportieren</a><button class="sec" id="imp">CSV importieren</button><button class="sec" id="tabv">Tabellenansicht</button><input type="file" id="impf" accept=".csv,text/csv,text/plain" hidden>' : ''}</div><div class="card tablew" id="lst"></div>`);
+  app.innerHTML = layout('wagen', `<h1>Wagen</h1><div class="row" style="margin-bottom:10px"><input id="q" placeholder="Nummer oder Gattung suchen" style="max-width:320px">${darfSchreiben() ? '<button id="new">+ Neuer Wagen</button>' : ''}${ME.role === 'admin' ? '<a class="btn sec" href="/api/admin/wagons.csv" download="wagen.csv">CSV exportieren</a><button class="sec" id="imp">CSV importieren</button><button class="sec" id="tabv">Tabellenansicht</button><input type="file" id="impf" accept=".csv,text/csv,text/plain" hidden>' : ''}</div><div class="card tablew" id="lst"></div>`);
   const load = () => run(async () => {
     const s = encodeURIComponent($('#q').value), ws = await api('/wagons?search=' + s);
     const total = ws.length >= 500 ? (await api('/wagons/count?search=' + s)).n : ws.length; // Server begrenzt: 500 bei Suche, sonst 2000
@@ -99,7 +101,7 @@ async function wagonsView(app) {
     $$('#lst tr.click').forEach(tr => tr.onclick = () => wagonDialog(+tr.dataset.id, load));
   });
   let t; $('#q').oninput = () => { clearTimeout(t); t = setTimeout(load, 250); };
-  $('#new').onclick = () => wagonDialog(null, load);
+  if ($('#new')) $('#new').onclick = () => wagonDialog(null, load);
   if ($('#imp')) {
     $('#imp').onclick = () => $('#impf').click();
     $('#tabv').onclick = () => run(() => openTable('db'));
@@ -113,6 +115,13 @@ async function wagonsView(app) {
   load();
 }
 
+// Dispo: Dialog nur zur Ansicht
+function nurLesen(el) {
+  if (darfSchreiben()) return;
+  $$('input,select', el).forEach(i => i.disabled = true);
+  $$('#sv,#rm,#da,#dt,#dc,.tg,a[href^="#/schaden"]', el).forEach(x => x.remove());
+  $('#cl', el).textContent = 'Schließen';
+}
 const lokAsWagon = l => l && ({ id: l.id, nummer: l.nummer, gattung: 'Lok', achsen: l.achsen || 0, eigengewicht: l.gewicht, bremsart: 'fest', hb_art: (l.hb_art ?? (l.hb_kn ? 'hand' : '')) === 'hand' ? 'buehne' : '', offene_schaeden: 0, lok: true });
 const hbArt = w => (w ? (w.hb_art ?? (w.hb_boden ? 'boden' : (w.hb_kn ? 'buehne' : ''))) : '');
 const wv = (w, k, d = '') => (w && w[k] != null ? w[k] : d);
@@ -157,8 +166,9 @@ async function wagonDialog(id, done, startNr, useExisting) {
   const drawDm = () => { $('#dm').innerHTML = dm.length ? dm.map(d => `<div class="res" data-id="${d.id}"><span class="badge ${d.status === 'offen' ? 'red' : 'ok'}">${d.status}</span> ${d.code ? `<b>${esc(d.code)}</b> ` : ''}${esc(d.text)}<div class="muted">erfasst ${esc(d.created_by)} · ${new Date(d.created_at).toLocaleString('de-DE')}${d.fixed_by ? ` · behoben ${esc(d.fixed_by)} · ${new Date(d.fixed_at).toLocaleString('de-DE')}` : ''}</div><button class="sm sec tg">${d.status === 'offen' ? 'Als behoben markieren' : 'Wieder öffnen'}</button></div>`).join('') : '<p class="muted">Keine Schäden notiert.</p>'; $$('#dm .tg').forEach(b => b.onclick = () => { const d = dm.find(x => x.id == b.closest('.res').dataset.id); run(async () => { await api('/damages/' + d.id, { method: 'PUT', body: { status: d.status === 'offen' ? 'behoben' : 'offen' } }); dm.splice(0, dm.length, ...await api(`/wagons/${id}/damages`)); drawDm(); }); }); };
   if (id) { drawDm(); $('#da').onclick = () => run(async () => { await api(`/wagons/${id}/damages`, { method: 'POST', body: { text: $('#dt').value, code: $('#dc').value || null } }); dm.splice(0, dm.length, ...await api(`/wagons/${id}/damages`)); $('#dt').value = $('#dc').value = ''; drawDm(); }); }
   $('#cl').onclick = () => { closeModal(); done && done(); };
+  nurLesen(el);
   if ($('#rm')) $('#rm').onclick = () => { if (confirm('Wagen wirklich löschen (inkl. Schäden)?')) run(async () => { await api('/wagons/' + id, { method: 'DELETE' }); closeModal(); done && done(); }); };
-  $('#sv').onclick = () => run(async () => {
+  if ($('#sv')) $('#sv').onclick = () => run(async () => {
     const g = k => $('#f_' + k).value;
     const b = { nummer: g('nummer'), gattung: g('gattung'), achsen: parseInt(g('achsen')), laenge: num(g('laenge')), eigengewicht: num(g('eigengewicht')), bremsart: g('bremsart'), bw_fest: num(g('bw_fest')), bw_leer: num(g('bw_leer')), bw_beladen: num(g('bw_beladen')), bw_max: num(g('bw_max')), umstellgewicht: num(g('umstellgewicht')), sohle: g('sohle'), scheibe: $('#f_scheibe').checked, hb_kn: num(g('hb_kn')), hb_art: $('#f_hb_art').value, hb_boden: $('#f_hb_art').value === 'boden', vmax: g('vmax') ? parseInt(g('vmax')) : null, einloesig: $('#f_einloesig').checked, bemerkung: g('bemerkung') };
     if (isNaN(b.achsen) || b.laenge == null || b.eigengewicht == null) throw new Error('Achsen, Länge und Leergewicht sind Pflicht');
@@ -170,9 +180,9 @@ async function wagonDialog(id, done, startNr, useExisting) {
 // ================= Loks =================
 async function locosView(app) {
   const ls = await api('/locos');
-  app.innerHTML = layout('loks', `<h1>Loks</h1><p><button id="new">+ Neue Lok</button></p><div class="card tablew">${ls.length ? `<table><tr><th>Nummer</th><th>Name</th><th class="num">Gewicht t</th><th class="num">Achsen</th><th class="num">Länge m</th><th>Bremsgewichte</th><th>Sicherung</th></tr>${ls.map(l => `<tr class="click" data-id="${l.id}"><td>${fmtN(l.nummer)}</td><td>${esc(l.name || '')}</td><td class="num">${fmtDe(l.gewicht)}</td><td class="num">${l.achsen ?? ''}</td><td class="num">${fmtDe(l.laenge)}</td><td>${Object.entries(l.bw || {}).map(([k, v]) => `${esc(k)}: ${v} t`).join(' · ')}</td><td>${(l.hb_art ?? (l.hb_kn ? 'hand' : '')) === 'hand' ? 'H ' + (l.hb_kn ? fmtDe(l.hb_kn) + ' kN' : '') : (l.hb_art === 'feststell' ? 'Feststellbremse' : '')}</td></tr>`).join('')}</table>` : '<p class="muted">Noch keine Lok angelegt.</p>'}</div>`);
+  app.innerHTML = layout('loks', `<h1>Loks</h1>${darfSchreiben() ? '<p><button id="new">+ Neue Lok</button></p>' : ''}<div class="card tablew">${ls.length ? `<table><tr><th>Nummer</th><th>Name</th><th class="num">Gewicht t</th><th class="num">Achsen</th><th class="num">Länge m</th><th>Bremsgewichte</th><th>Sicherung</th></tr>${ls.map(l => `<tr class="click" data-id="${l.id}"><td>${fmtN(l.nummer)}</td><td>${esc(l.name || '')}</td><td class="num">${fmtDe(l.gewicht)}</td><td class="num">${l.achsen ?? ''}</td><td class="num">${fmtDe(l.laenge)}</td><td>${Object.entries(l.bw || {}).map(([k, v]) => `${esc(k)}: ${v} t`).join(' · ')}</td><td>${(l.hb_art ?? (l.hb_kn ? 'hand' : '')) === 'hand' ? 'H ' + (l.hb_kn ? fmtDe(l.hb_kn) + ' kN' : '') : (l.hb_art === 'feststell' ? 'Feststellbremse' : '')}</td></tr>`).join('')}</table>` : '<p class="muted">Noch keine Lok angelegt.</p>'}</div>`);
   $$('tr.click').forEach(tr => tr.onclick = () => locoDialog(ls.find(l => l.id == tr.dataset.id)));
-  $('#new').onclick = () => locoDialog(null);
+  if ($('#new')) $('#new').onclick = () => locoDialog(null);
 }
 function locoDialog(l) {
   const bw = (l && l.bw) || {};
@@ -191,9 +201,9 @@ function locoDialog(l) {
   const upd = () => { const n = digits($('#n').value); $('#chk').innerHTML = n.length === 12 ? (checkOk(n) ? '<span class="ok">✓ Prüfziffer stimmt</span>' : '<span class="err">✗ Prüfziffer stimmt nicht</span>') : (n ? `<span class="muted">${n.length}/12 Ziffern</span>` : ''); };
   $('#n').oninput = upd; upd();
   const hbu = () => { $('#hk').hidden = $('#hba').value !== 'hand'; }; $('#hba').onchange = hbu; hbu();
-  $('#cl').onclick = closeModal;
+  $('#cl').onclick = closeModal; nurLesen(el);
   if ($('#rm')) $('#rm').onclick = () => { if (confirm('Lok löschen?')) run(async () => { await api('/locos/' + l.id, { method: 'DELETE' }); render(); }); };
-  $('#sv').onclick = () => run(async () => {
+  if ($('#sv')) $('#sv').onclick = () => run(async () => {
     const bwv = {}; $$('.bw', el).forEach(i => { const v = num(i.value); if (v != null) bwv[i.dataset.s] = v; });
     const b = { nummer: $('#n').value, gewicht: num($('#g').value), achsen: $('#a').value ? parseInt($('#a').value) : null, laenge: num($('#l').value), bw: bwv, hb_art: $('#hba').value, hb_kn: $('#hba').value === 'hand' ? num($('#h').value) : null, bemerkung: $('#b').value, name: $('#nm').value.trim() };
     if (b.gewicht == null) throw new Error('Gewicht fehlt');
@@ -219,8 +229,8 @@ async function damageSearchView(app) {
     const toks = cat.norm($('#q').value).split(/\s+/).filter(Boolean);
     if (!toks.length) { $('#res').innerHTML = '<p class="muted">Suchbegriffe eingeben (alle Begriffe müssen vorkommen). Funktioniert auch offline.</p>'; return; }
     const hits = cat.filter(o => toks.every(t => o._s.includes(t))).sort((a, b) => (a.c.startsWith(toks[0]) ? 0 : 1) - (b.c.startsWith(toks[0]) ? 0 : 1)).slice(0, 40);
-    $('#res').innerHTML = hits.length ? hits.map(o => `<div class="res" data-c="${esc(o.c)}"><span class="code">${esc(o.c)}</span> ${o.k ? `<span class="badge">Fehlerklasse ${o.k}</span>` : ''}<div class="muted">${esc((o.b || []).join(' › '))}</div><div>${esc(o.de)}</div>${o.m ? `<div>Maßnahme: ${zettelChips(o.m)}</div>` : ''}<div class="row" style="margin-top:6px">${o.p ? `<button class="sm sec pg">Katalogseite</button>` : ''}<button class="sm sec fh">Ausfüllhilfe</button><button class="sm nt">Am Wagen notieren</button></div></div>`).join('') + (hits.length === 40 ? '<p class="muted">Nur die ersten 40 Treffer – Suche eingrenzen.</p>' : '') : '<p>Keine Treffer.</p>';
-    $$('#res .res').forEach(r => { const o = cat.find(x => x.c === r.dataset.c); const p = $('.pg', r); if (p) p.onclick = () => pageViewer(o); $('.fh', r).onclick = () => fillHelp(o, wagon); $('.nt', r).onclick = () => noteDamage(o, wagon); });
+    $('#res').innerHTML = hits.length ? hits.map(o => `<div class="res" data-c="${esc(o.c)}"><span class="code">${esc(o.c)}</span> ${o.k ? `<span class="badge">Fehlerklasse ${o.k}</span>` : ''}<div class="muted">${esc((o.b || []).join(' › '))}</div><div>${esc(o.de)}</div>${o.m ? `<div>Maßnahme: ${zettelChips(o.m)}</div>` : ''}<div class="row" style="margin-top:6px">${o.p ? `<button class="sm sec pg">Katalogseite</button>` : ''}<button class="sm sec fh">Ausfüllhilfe</button>${darfSchreiben() ? '<button class="sm nt">Am Wagen notieren</button>' : ''}</div></div>`).join('') + (hits.length === 40 ? '<p class="muted">Nur die ersten 40 Treffer – Suche eingrenzen.</p>' : '') : '<p>Keine Treffer.</p>';
+    $$('#res .res').forEach(r => { const o = cat.find(x => x.c === r.dataset.c); const p = $('.pg', r); if (p) p.onclick = () => pageViewer(o); $('.fh', r).onclick = () => fillHelp(o, wagon); const nt = $('.nt', r); if (nt) nt.onclick = () => noteDamage(o, wagon); });
   };
   let t; $('#q').oninput = () => { clearTimeout(t); t = setTimeout(draw, 120); }; draw();
 }
@@ -253,12 +263,45 @@ async function fillHelp(o, wagonId) {
 }
 
 // ================= Züge =================
+const TF = { zug: '', wagen: '', von: '', bis: '', ersteller: '', status: '' }; // Filter bleibt beim Zurückgehen erhalten
+const stBadge = s => s === 'abgeschlossen' ? '<span class="badge ok">🔒 abgeschlossen</span>' : '<span class="badge">offen</span>';
 async function trainsView(app) {
-  const ts = await run(() => api('/trains')) || [];
-  app.innerHTML = layout('zuege', `<h1>Züge</h1><p><button id="new">+ Neuer Zug</button></p><div class="card tablew">${ts.length ? `<table><tr><th>Zug</th><th>Datum</th><th class="num">Wagen</th><th>Zuletzt geändert</th><th></th></tr>${ts.map(t => `<tr data-id="${t.id}"><td><a href="#/zug/${t.id}">${esc(t.titel)}</a></td><td>${esc(t.datum || '')}</td><td class="num">${t.n}</td><td>${esc(t.updated_by)} · ${new Date(t.updated_at).toLocaleString('de-DE')}</td><td><button class="sm sec cp">Als Vorlage kopieren</button> <button class="sm red dl">Löschen</button></td></tr>`).join('')}</table>` : '<p class="muted">Noch kein Zug angelegt.</p>'}</div>`);
-  $('#new').onclick = () => run(async () => { const today = new Date().toISOString().slice(0, 10); const r = await api('/trains', { method: 'POST', body: { titel: 'Neuer Zug', data: { zug: '', datum: today, name: ME.name, von: '', nach: '', minbrh: null, vmax: null, bremsstellung: 'P', gefahrgut: false, wagons: [], loks: [], abst: { sich: 'druck' }, vorb: {} } } }); location.hash = '#/zug/' + r.id; });
-  $$('.cp').forEach(b => b.onclick = () => run(async () => { const r = await api(`/trains/${b.closest('tr').dataset.id}/copy`, { method: 'POST' }); location.hash = '#/zug/' + r.id; }));
-  $$('.dl').forEach(b => b.onclick = () => { if (confirm('Zug wirklich löschen?')) run(async () => { await api('/trains/' + b.closest('tr').dataset.id, { method: 'DELETE' }); render(); }); });
+  app.innerHTML = layout('zuege', `<h1>${siehtAlle() ? 'Alle Züge' : 'Meine Züge'}</h1>${darfSchreiben() ? '<p><button id="new">+ Neuer Zug</button></p>' : ''}
+  <div class="card"><div class="grid"><div><label>Zugnummer</label><input data-f="zug"></div><div><label>Wagennummer (auch Teil)</label><input data-f="wagen" inputmode="numeric"></div><div><label>Datum von</label><input type="date" data-f="von"></div><div><label>Datum bis</label><input type="date" data-f="bis"></div>
+   ${siehtAlle() ? '<div><label>Ersteller</label><select data-f="ersteller"><option value="">alle</option></select></div>' : ''}<div><label>Status</label><select data-f="status"><option value="">alle</option><option value="offen">offen</option><option value="abgeschlossen">abgeschlossen</option></select></div>
+   <div><label>&nbsp;</label><button class="sec" id="fx">Filter zurücksetzen</button></div></div></div><div class="card tablew" id="lst"></div>`);
+  let seq = 0;
+  const load = () => run(async () => {
+    const my = ++seq, r = await api('/trains?' + new URLSearchParams(Object.entries(TF).filter(([, v]) => v)));
+    if (my !== seq || !$('#fx')) return;
+    const es = $('[data-f=ersteller]'); if (es) { es.innerHTML = '<option value="">alle</option>' + r.ersteller.map(e => `<option value="${e.id}">${esc(e.name)}${e.id === ME.id ? ' (ich)' : ''}</option>`).join(''); es.value = TF.ersteller; }
+    $('#lst').innerHTML = (r.total > r.rows.length ? `<div class="warn">${r.rows.length} von ${r.total} Zügen angezeigt, bitte Filter benutzen.</div>` : '') + (r.rows.length ? `<table><tr><th>Zug</th><th>Datum</th><th>Status</th><th>Ersteller</th><th class="num">Wagen</th><th>Zuletzt geändert</th><th></th></tr>${r.rows.map(t => `<tr data-id="${t.id}"><td><a href="#/zug/${t.id}">${esc(t.titel)}</a></td><td>${esc((t.datum || '').split('-').reverse().join('.'))}</td><td>${stBadge(t.status)}</td><td>${esc(t.ersteller || 'unbekannt')}</td><td class="num">${t.n}</td><td>${esc(t.updated_by)} · ${new Date(t.updated_at).toLocaleString('de-DE')}</td><td>${darfSchreiben() ? '<button class="sm sec cp">Als Vorlage kopieren</button> ' : ''}${t.darf_bearbeiten && t.status === 'offen' ? '<button class="sm red dl">Löschen</button>' : ''}</td></tr>`).join('')}</table>` : `<p class="muted">${Object.values(TF).some(Boolean) ? 'Keine Züge zu diesem Filter gefunden.' : 'Noch kein Zug angelegt.'}</p>`);
+    $$('.cp').forEach(b => b.onclick = () => run(async () => { const x = await api(`/trains/${b.closest('tr').dataset.id}/copy`, { method: 'POST' }); location.hash = '#/zug/' + x.id; }));
+    $$('.dl').forEach(b => b.onclick = () => { if (confirm('Zug wirklich löschen?')) run(async () => { await api('/trains/' + b.closest('tr').dataset.id, { method: 'DELETE' }); load(); }); });
+  });
+  let ft; $$('[data-f]').forEach(i => { i.value = TF[i.dataset.f]; i.oninput = () => { TF[i.dataset.f] = i.value; clearTimeout(ft); ft = setTimeout(load, 250); }; });
+  $('#fx').onclick = () => { Object.keys(TF).forEach(k => TF[k] = ''); $$('[data-f]').forEach(i => i.value = ''); load(); };
+  if ($('#new')) $('#new').onclick = () => run(async () => { const today = new Date().toISOString().slice(0, 10); const r = await api('/trains', { method: 'POST', body: { titel: 'Neuer Zug', data: { zug: '', datum: today, name: ME.name, von: '', nach: '', minbrh: null, vmax: null, bremsstellung: 'P', gefahrgut: false, wagons: [], loks: [], abst: { sich: 'druck' }, vorb: {} } } }); location.hash = '#/zug/' + r.id; });
+  load();
+}
+
+// ================= Schadmeldungen (Wagenmeister, Admin) =================
+async function damagesView(app) {
+  if (!istWM()) { location.hash = '#/zuege'; return; }
+  app.innerHTML = layout('schaeden', `<h1>Schadmeldungen</h1><div class="sum" id="ds" style="margin-bottom:12px"></div>
+  <div class="row" style="margin-bottom:10px"><select id="df" style="max-width:180px"><option value="offen">offen</option><option value="behoben">behoben</option><option value="alle">alle</option></select><input id="dq" placeholder="Wagennummer, Schadcode, Text oder Melder" style="max-width:360px"></div><div class="card tablew" id="lst"></div>`);
+  const dt = x => new Date(x).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' });
+  let seq = 0;
+  const load = () => run(async () => {
+    const my = ++seq, r = await api(`/damages?status=${$('#df').value}&search=${encodeURIComponent($('#dq').value)}`);
+    if (my !== seq || !$('#dq')) return;
+    $('#ds').innerHTML = `<div>Offene Schäden<b>${r.offen.n}</b></div><div>Betroffene Wagen<b>${r.offen.wagen}</b></div>`;
+    $('#lst').innerHTML = (r.total > r.rows.length ? `<div class="warn">${r.rows.length} von ${r.total} Meldungen angezeigt, bitte Suche benutzen.</div>` : '') + (r.rows.length ? `<table><tr><th>Status</th><th>Wagen</th><th>Gattung</th><th>Code</th><th>Schaden</th><th>Gemeldet</th><th>Behoben</th><th></th></tr>${r.rows.map(d => `<tr data-id="${d.id}"><td><span class="badge ${d.status === 'offen' ? 'red' : 'ok'}">${d.status}</span></td><td><a href="#" class="wo" data-id="${d.wagon_id}">${fmtN(d.nummer)}</a></td><td>${esc(d.gattung)}</td><td>${esc(d.code || '')}</td><td style="white-space:normal;min-width:240px">${esc(d.text)}</td><td>${esc(d.created_by)}<br><span class="muted">${dt(d.created_at)}</span></td><td>${d.fixed_at ? `${esc(d.fixed_by)}<br><span class="muted">${dt(d.fixed_at)}</span>` : ''}</td><td><button class="sm sec tg">${d.status === 'offen' ? 'Als behoben markieren' : 'Wieder öffnen'}</button></td></tr>`).join('')}</table>` : '<p class="muted">Keine Schadmeldungen gefunden.</p>');
+    $$('#lst .wo').forEach(a => a.onclick = ev => { ev.preventDefault(); wagonDialog(+a.dataset.id, load); });
+    $$('#lst .tg').forEach(b => b.onclick = () => run(async () => { const d = r.rows.find(x => x.id === +b.closest('tr').dataset.id); await api('/damages/' + d.id, { method: 'PUT', body: { status: d.status === 'offen' ? 'behoben' : 'offen' } }); toast(d.status === 'offen' ? 'Als behoben markiert' : 'Wieder geöffnet'); load(); }));
+  });
+  let t; $('#dq').oninput = () => { clearTimeout(t); t = setTimeout(load, 250); }; $('#df').onchange = load;
+  load();
 }
 
 const ACTS = ['1. ordnungsgemäßer Kuppelzustand geprüft', '2. wagentechnische Behandlung Stufe __ durchgeführt', '3. volle Bremsprobe durchgeführt', '4. Schlusssignal angebracht', '5. Nummer der Beförderungsanordnung(en) dem Fahrdienstleiter mitgeteilt', '6. Triebfahrzeug(e) gekuppelt', '7. Sicherung gegen unbeabsichtigtes Bewegen aufgehoben', '8. vereinfachte Bremsprobe durchgeführt'];
@@ -267,18 +310,22 @@ let TR = null, saveT = null, WAG = {}; // WAG: id -> Wagenzeile (für Anzeige)
 async function trainView(app, id) {
   const t = await run(() => api('/trains/' + id)); if (!t) return;
   TR = t; const d = TR.data; d.wagons ||= []; d.loks ||= []; d.abst ||= {}; d.vorb ||= {}; d.vorb.acts ||= ACTS.map(() => ({ s: '', t: '', name: '' })); d.vorb.zusatz ||= ['', '', '', '', ''];
-  const reloadWagons = async () => { const ids = d.wagons.filter(e => !e.lok).map(e => e.id); const ws = ids.length ? await api('/wagons?ids=' + ids.join(',')) : []; WAG = Object.fromEntries(ws.map(w => [w.id, w])); };
+  const reloadWagons = async () => { const ids = d.wagons.filter(e => !e.lok).map(e => e.id); const ws = t.stamm ? t.stamm.wagons : ids.length ? await api('/wagons?ids=' + ids.join(',')) : []; WAG = Object.fromEntries(ws.map(w => [w.id, w])); };
   await reloadWagons();
-  const locos = await api('/locos'); const LOC = Object.fromEntries(locos.map(l => [l.id, l]));
+  const zu = t.status === 'abgeschlossen', RO = zu || !t.darf_bearbeiten; // RO: nur Ansicht
+  const locos = t.stamm ? t.stamm.locos : await api('/locos'); const LOC = Object.fromEntries(locos.map(l => [l.id, l]));
   const f = (k, l, extra = '') => `<div><label>${l}</label><input data-k="${k}" value="${esc(d[k])}" ${extra}></div>`;
   app.innerHTML = layout('zuege', `<div class="row"><a href="#/zuege">← Alle Züge</a><span class="muted" id="st"></span></div>
-  <h1><span id="ttl">${esc(TR.titel)}</span></h1>
+  <h1><span id="ttl">${esc(TR.titel)}</span> ${stBadge(t.status)}</h1>
+  <div class="card"><div class="row"><span>Erstellt von <b>${esc(t.ersteller || 'unbekannt')}</b></span><span class="sp" style="flex:1"></span>${t.darf_bearbeiten ? (zu ? '<button class="sec" id="auf">Wieder öffnen</button>' : '<button id="zu">🔒 Abschließen</button>') : ''}${RO && darfSchreiben() ? '<button class="sec" id="kop">Als Vorlage kopieren</button>' : ''}</div>
+   ${zu ? '<p class="muted">Abgeschlossen: Stammdaten und Berechnung sind eingefroren, spätere Änderungen an Wagen oder Loks wirken sich nicht aus.</p>' : (RO ? '<p class="muted">Nur Ansicht – bearbeiten darf nur der Ersteller oder ein Admin.</p>' : '')}
+   ${t.log.length ? `<div class="muted">${t.log.map(l => `${esc(l.aktion)}: ${esc(l.wer)} · ${new Date(l.am).toLocaleString('de-DE')}`).join('<br>')}</div>` : ''}</div>
   <div class="card"><h2>PDF-Vordrucke</h2><div class="row">${[['wagenliste', 'Wagenliste'], ['bremszettel', 'Bremszettel'], ['abstellung', 'Meldezettel Abstellung'], ['zugvorbereitung', 'Meldezettel Zugvorbereitung'], ['alle', 'Alle vier']].map(([k, l]) => `<button class="pdf ${k === 'alle' ? '' : 'sec'}" data-k="${k}">${l}</button>`).join('')}</div><div id="warn"></div></div>
   <div class="card"><h2>Kopf</h2><div class="grid">${f('zug', 'Zugnummer')}${f('datum', 'Datum', 'type="date"')}${f('name', 'Name (Zugführer / Druckschrift)')}${f('von', 'Ab Betriebsstelle')}${f('nach', 'Bestimmungsbahnhof (Standard)')}
    <div><label>Mindestbremshundertstel</label><input data-k="minbrh" data-n="1" inputmode="numeric" value="${esc(d.minbrh)}"></div><div><label>Zuggeschwindigkeit lt. Fahrplan (km/h)</label><input data-k="vmax" data-n="1" inputmode="numeric" value="${esc(d.vmax)}"></div>
    <div><label>Bremsstellung</label><select data-k="bremsstellung"><option ${d.bremsstellung === 'G' ? 'selected' : ''}>G</option><option ${d.bremsstellung !== 'G' ? 'selected' : ''}>P</option></select></div><div><label><input type="checkbox" data-k="gefahrgut" ${d.gefahrgut ? 'checked' : ''}> Fahrzeuge mit gefährlichen Gütern</label></div></div></div>
-  <div class="card"><h2>Triebfahrzeuge</h2><div class="row" id="loks"></div><div class="row" style="margin-top:8px"><select id="lsel"><option value="">Lok hinzufügen …</option>${locos.map(l => `<option value="${l.id}">${l.name ? esc(l.name) + ' · ' : ''}${fmtN(l.nummer)}</option>`).join('')}</select></div></div>
-  <div class="card"><h2>Wagen</h2><div class="row" style="margin-bottom:8px"><input id="wq" placeholder="Wagen suchen (Nummer oder Gattung) und hinzufügen" style="max-width:380px"><button class="sec" id="wnew">+ Neuer Wagen</button><button class="sec" id="wrev" title="Erster Wagen wird letzter und umgekehrt">⇅ Reihung umkehren</button></div><div id="wres"></div><div class="tablew" id="wt"></div></div>
+  <div class="card"><h2>Triebfahrzeuge</h2><div class="row" id="loks"></div><div class="row ro-weg" style="margin-top:8px"><select id="lsel"><option value="">Lok hinzufügen …</option>${locos.map(l => `<option value="${l.id}">${l.name ? esc(l.name) + ' · ' : ''}${fmtN(l.nummer)}</option>`).join('')}</select></div></div>
+  <div class="card"><h2>Wagen</h2><div class="row ro-weg" style="margin-bottom:8px"><input id="wq" placeholder="Wagen suchen (Nummer oder Gattung) und hinzufügen" style="max-width:380px"><button class="sec" id="wnew">+ Neuer Wagen</button><button class="sec" id="wrev" title="Erster Wagen wird letzter und umgekehrt">⇅ Reihung umkehren</button></div><div id="wres"></div><div class="tablew" id="wt"></div></div>
   <div class="card"><h2>Zusammenfassung</h2><div id="sum" class="sum"></div></div>
   <div class="card"><h2>Meldezettel Abstellung</h2><div class="grid"><div><label>Betriebsstelle</label><input data-a="bst" value="${esc(d.abst.bst)}"></div><div><label>Gleis</label><input data-a="gleis" value="${esc(d.abst.gleis)}"></div><div><label>Uhrzeit</label><input data-a="uhrzeit" type="time" value="${esc(d.abst.uhrzeit)}"></div><div><label>Sicherung</label><select data-a="sich"><option value="druck" ${d.abst.sich !== 'tfz' ? 'selected' : ''}>nur mit Druckluftbremse</option><option value="tfz" ${d.abst.sich === 'tfz' ? 'selected' : ''}>nur mit Triebfahrzeug</option></select></div></div><p class="muted">Gewicht und Achsen: nur Wagenzug (ohne Lok). Hemmschuhe / Feststellbremsen / Lastwechsel pro Wagen in der Wagentabelle ankreuzen – mehr als 10 Wagen ergeben weitere Blätter.</p></div>
   <div class="card"><h2>Meldezettel Zugvorbereitung</h2><div class="grid"><div><label>Betriebsstelle</label><input data-v="bst" value="${esc(d.vorb.bst)}" placeholder="${esc(d.von)}"></div><div><label>Gleis</label><input data-v="gleis" value="${esc(d.vorb.gleis)}"></div>
@@ -288,8 +335,8 @@ async function trainView(app, id) {
    <div class="tablew" style="margin-top:8px"><table><tr><th>Tätigkeit</th><th>Status</th><th>Uhrzeit</th><th>Name (leer = oben)</th></tr>${ACTS.map((a, i) => `<tr data-i="${i}"><td>${esc(a)}</td><td><select class="as"><option value="">–</option><option value="ok" ${d.vorb.acts[i].s === 'ok' ? 'selected' : ''}>durchgeführt</option><option value="offen" ${d.vorb.acts[i].s === 'offen' ? 'selected' : ''}>noch offen (Auftrag)</option></select></td><td><input class="at" type="time" value="${esc(d.vorb.acts[i].t)}"></td><td><input class="an" value="${esc(d.vorb.acts[i].name)}"></td></tr>`).join('')}</table></div>
    <h2 style="margin-top:10px">Noch auszuführende Zusatzarbeiten</h2>${d.vorb.zusatz.map((z, i) => `<input class="zs" data-i="${i}" value="${esc(z)}" style="margin-bottom:4px" placeholder="Zeile ${i + 1}">`).join('')}</div>`);
 
-  const sched = () => { $('#st').textContent = ' · speichert …'; clearTimeout(saveT); saveT = setTimeout(saveNow, 600); };
-  const saveNow = async () => { clearTimeout(saveT); try { const titel = (d.zug ? 'Zug ' + d.zug : 'Neuer Zug') + (d.datum ? ' · ' + d.datum.split('-').reverse().join('.') : ''); TR.titel = titel; await api('/trains/' + id, { method: 'PUT', body: { titel, data: d } }); $('#st') && ($('#st').textContent = ' · gespeichert'); $('#ttl') && ($('#ttl').textContent = titel); refresh(); } catch (e) { toast(e.message, true); } };
+  const sched = () => { if (RO) return; $('#st').textContent = ' · speichert …'; clearTimeout(saveT); saveT = setTimeout(saveNow, 600); };
+  const saveNow = async () => { if (RO) return true; clearTimeout(saveT); try { const titel = (d.zug ? 'Zug ' + d.zug : 'Neuer Zug') + (d.datum ? ' · ' + d.datum.split('-').reverse().join('.') : ''); TR.titel = titel; await api('/trains/' + id, { method: 'PUT', body: { titel, data: d } }); $('#st') && ($('#st').textContent = ' · gespeichert'); $('#ttl') && ($('#ttl').textContent = titel); refresh(); return true; } catch (e) { toast(e.message, true); return false; } };
   $$('[data-k]').forEach(i => { const h = () => { const k = i.dataset.k; d[k] = i.type === 'checkbox' ? i.checked : i.dataset.n ? (i.value === '' ? null : parseInt(i.value)) : i.value; sched(); }; i.oninput = h; i.onchange = h; });
   $$('[data-a]').forEach(i => { const h = () => { d.abst[i.dataset.a] = i.value; sched(); }; i.oninput = h; i.onchange = h; });
   $$('[data-v]').forEach(i => { const h = () => { d.vorb[i.dataset.v] = i.dataset.n ? (i.value ? parseInt(i.value) : null) : i.value; sched(); }; i.oninput = h; i.onchange = h; });
@@ -300,6 +347,16 @@ async function trainView(app, id) {
   const drawLoks = () => { $('#loks').innerHTML = d.loks.length ? d.loks.map((e, i) => `<span class="chip">${LOC[e.id]?.name ? esc(LOC[e.id].name) + ' · ' : ''}${fmtN(LOC[e.id]?.nummer || '?')} <a href="#" data-i="${i}" class="rl">✕</a></span>`).join('') : '<span class="muted">Keine Lok (Spalte „arbeitende Triebfahrzeuge“ bleibt leer)</span>'; $$('.rl').forEach(a => a.onclick = ev => { ev.preventDefault(); d.loks.splice(+a.dataset.i, 1); drawLoks(); sched(); }); };
   $('#lsel').onchange = e => { if (e.target.value) { d.loks.push({ id: +e.target.value }); e.target.value = ''; drawLoks(); sched(); } };
   drawLoks();
+
+  if ($('#zu')) $('#zu').onclick = () => run(async () => {
+    if (!await saveNow()) return;
+    const c = await api(`/trains/${id}/calc`), w = [...c.warn, ...c.damage_warn.map(x => '⚠ ' + x)];
+    if (!confirm(`Zug abschließen? Er lässt sich danach nur nach „Wieder öffnen“ ändern.${w.length ? '\n\nHinweise:\n' + w.map(x => '• ' + x).join('\n') : ''}`)) return;
+    await api(`/trains/${id}/close`, { method: 'POST' }); toast('Abgeschlossen'); render();
+  });
+  if ($('#auf')) $('#auf').onclick = () => { if (confirm('Zug wieder öffnen? Danach gelten wieder die aktuellen Stammdaten.')) run(async () => { await api(`/trains/${id}/reopen`, { method: 'POST' }); render(); }); };
+  if ($('#kop')) $('#kop').onclick = () => run(async () => { const x = await api(`/trains/${id}/copy`, { method: 'POST' }); location.hash = '#/zug/' + x.id; });
+  const sperren = () => { if (!RO) return; $$('main input, main select').forEach(i => i.disabled = true); $$('.ro-weg, #wt .up, #wt .dn, #wt .rm, .rl').forEach(x => x.remove()); $$('#wt a.wo').forEach(a => a.replaceWith(a.textContent)); };
 
   let calcRes = null;
   const drawTable = () => {
@@ -317,8 +374,8 @@ async function trainView(app, id) {
     $('#warn').innerHTML = [...calcRes.warn, ...(calcRes.damage_warn || []).map(x => '⚠ ' + x)].map(w => `<div class="warn">${esc(w)}</div>`).join('');
     $$('#wt tr[data-i]').forEach(tr => { const e = d.wagons[+tr.dataset.i]; const r = calcRes.wagons.find(x => x.id === e.id && !!x.lok === !!e.lok); if (r && $('.gt', tr)) { $('.gt', tr).textContent = r.tot; const i = $('.bwo', tr); i.classList.toggle('ov', r.bwo); if (document.activeElement !== i) i.value = r.bw; i.title = r.bwo ? `überschrieben (Stammdaten: ${r.bw_std} t) – leeren = Stammdaten` : 'Zum Überschreiben (z. B. 0 bei abgesperrter Bremse) eingeben, leeren = Stammdaten'; } });
   };
-  $('#wrev').onclick = () => { if (d.wagons.length < 2) return; d.wagons.reverse(); drawTable(); sched(); toast('Wagenreihung umgekehrt'); };
-  drawTable(); refresh();
+  if (!RO) $('#wrev').onclick = () => { if (d.wagons.length < 2) return; d.wagons.reverse(); drawTable(); sched(); toast('Wagenreihung umgekehrt'); };
+  drawTable(); sperren(); refresh();
 
   const addWagon = async w => {
     if (d.wagons.some(e => e.id === w.id && !e.lok)) { toast('Wagen ist schon im Zug', true); return; }
@@ -328,6 +385,7 @@ async function trainView(app, id) {
     }
     WAG[w.id] = w; d.wagons.push({ id: w.id, lad: 0, abst: {} }); drawTable(); sched(); $('#wres').innerHTML = ''; $('#wq').value = '';
   };
+  if (RO) return;
   let wt; $('#wq').oninput = () => { clearTimeout(wt); wt = setTimeout(() => run(async () => { const q = $('#wq').value.trim(); if (!q) { $('#wres').innerHTML = ''; return; } const ws = await api('/wagons?search=' + encodeURIComponent(q)); const qd = digits(q), ql = q.toLowerCase(); const lk = locos.filter(l => (qd && l.nummer.includes(qd)) || (l.name || '').toLowerCase().includes(ql) || 'lok'.startsWith(ql)).slice(0, 6); $('#wres').innerHTML = lk.map(l => `<div class="res" style="padding:6px"><button class="sm adl" data-id="${l.id}">Als Lok im Schlepp</button> <span class="badge">Lok</span> ${l.name ? esc(l.name) + ' · ' : ''}${fmtN(l.nummer)} · ${l.achsen ?? '?'} Achsen · ${fmtDe(l.gewicht)} t</div>`).join('') + (ws.length ? ws.slice(0, 12).map(w => `<div class="res" style="padding:6px"><button class="sm ad" data-id="${w.id}">Hinzufügen</button> ${fmtN(w.nummer)} ${esc(w.gattung)} · ${w.achsen} Achsen · ${fmtDe(w.eigengewicht)} t ${w.offene_schaeden ? '<span class="badge red">⚠ offene Schäden</span>' : ''}</div>`).join('') : (lk.length ? '' : `<p class="muted">Nicht gefunden. Mit „+ Neuer Wagen“ anlegen.</p>`)); $$('#wres .adl').forEach(b => b.onclick = () => { const l = LOC[b.dataset.id]; if (d.wagons.some(e => e.lok && e.id === l.id)) { toast('Lok ist schon als Schlepp im Zug', true); return; } d.wagons.push({ id: l.id, lok: true, lad: 0, abst: {} }); drawTable(); sched(); $('#wres').innerHTML = ''; $('#wq').value = ''; }); $$('#wres .ad').forEach(b => b.onclick = () => addWagon(ws.find(w => w.id == b.dataset.id))); }), 250); };
   $('#wnew').onclick = () => wagonDialog(null, async nid => { if (nid) await run(async () => addWagon(await api('/wagons/' + nid))); }, digits($('#wq').value).length >= 6 ? digits($('#wq').value) : '', addWagon);
 }

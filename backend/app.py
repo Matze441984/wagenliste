@@ -48,6 +48,18 @@ CREATE TABLE IF NOT EXISTS damages(
   fixed_by text, fixed_at timestamptz);
 CREATE TABLE IF NOT EXISTS trains(
   id serial PRIMARY KEY, titel text NOT NULL, data jsonb NOT NULL DEFAULT '{}', updated_by text, updated_at timestamptz NOT NULL DEFAULT now());
+ALTER TABLE users ADD COLUMN IF NOT EXISTS alle_listen boolean NOT NULL DEFAULT false;
+ALTER TABLE trains ADD COLUMN IF NOT EXISTS status text NOT NULL DEFAULT 'offen';
+ALTER TABLE trains ADD COLUMN IF NOT EXISTS snapshot jsonb;
+DO $$ BEGIN
+  -- Einmalig: vorhandene Züge dem letzten Bearbeiter zuordnen, wenn der Name genau einem Benutzer gehört
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='trains' AND column_name='created_by_id') THEN
+    ALTER TABLE trains ADD COLUMN created_by_id int REFERENCES users(id);
+    UPDATE trains t SET created_by_id=u.id FROM users u WHERE u.name=t.updated_by AND (SELECT count(*) FROM users x WHERE x.name=t.updated_by)=1;
+  END IF;
+END $$;
+CREATE TABLE IF NOT EXISTS train_log(
+  id serial PRIMARY KEY, train_id int NOT NULL REFERENCES trains(id) ON DELETE CASCADE, aktion text NOT NULL, wer text, am timestamptz NOT NULL DEFAULT now());
 """
 
 def hash_pw(pw, salt=None):
@@ -103,7 +115,7 @@ def user(request: Request):
     p = unsign(request.cookies.get('session', ''))
     if not p:
         raise HTTPException(401, 'Nicht angemeldet')
-    u = q('SELECT id,username,name,role,active FROM users WHERE id=%s', (p['uid'],), one=True)
+    u = q('SELECT id,username,name,role,active,alle_listen FROM users WHERE id=%s', (p['uid'],), one=True)
     if not u or not u['active']:
         raise HTTPException(401, 'Nicht angemeldet')
     return u
@@ -111,6 +123,18 @@ def user(request: Request):
 def admin(u=Depends(user)):
     if u['role'] != 'admin':
         raise HTTPException(403, 'Nur Admin')
+    return u
+
+ROLES = ('admin', 'user', 'dispo', 'wagenmeister')
+
+def writer(u=Depends(user)):
+    if u['role'] == 'dispo':
+        raise HTTPException(403, 'Die Rolle Dispo darf nur lesen')
+    return u
+
+def wagenmeister(u=Depends(user)):
+    if u['role'] not in ('admin', 'wagenmeister'):
+        raise HTTPException(403, 'Nur Wagenmeister oder Admin')
     return u
 
 # ---------- Auth ----------
@@ -148,7 +172,7 @@ def login(b: Login, response: Response, request: Request):
         if now in _fails.get(ip, []): _fails[ip].remove(now)
     response.set_cookie('session', sign(dict(uid=u['id'], exp=time.time() + 30 * 86400)), max_age=30 * 86400,
                         httponly=True, samesite='lax', secure=COOKIE_SECURE)
-    return dict(id=u['id'], username=u['username'], name=u['name'], role=u['role'])
+    return dict(id=u['id'], username=u['username'], name=u['name'], role=u['role'], alle_listen=u['alle_listen'])
 
 @app.post('/api/logout')
 def logout(response: Response):
@@ -179,31 +203,33 @@ def change_name(b: NameChange, u=Depends(user)):
     q('UPDATE users SET name=%s WHERE id=%s', (b.name.strip(), u['id'])); return {}
 
 class NewUser(BaseModel):
-    username: str; name: str; password: str; role: str = 'user'
+    username: str; name: str; password: str; role: str = 'user'; alle_listen: bool = False
 
 @app.get('/api/users')
 def users(a=Depends(admin)):
-    return q('SELECT id,username,name,role,active FROM users ORDER BY username')
+    return q('SELECT id,username,name,role,active,alle_listen FROM users ORDER BY username')
 
 @app.post('/api/users')
 def new_user(b: NewUser, a=Depends(admin)):
     if len(b.password) < 8: raise HTTPException(400, 'Passwort: mindestens 8 Zeichen')
-    if b.role not in ('admin', 'user'): raise HTTPException(400, 'Rolle ungültig')
+    if b.role not in ROLES: raise HTTPException(400, 'Rolle ungültig')
     try:
-        return q('INSERT INTO users(username,name,pw,role) VALUES(%s,%s,%s,%s) RETURNING id', (b.username.strip(), b.name.strip(), hash_pw(b.password), b.role), one=True)
+        return q('INSERT INTO users(username,name,pw,role,alle_listen) VALUES(%s,%s,%s,%s,%s) RETURNING id', (b.username.strip(), b.name.strip(), hash_pw(b.password), b.role, b.alle_listen), one=True)
     except psycopg.errors.UniqueViolation:
         raise HTTPException(400, 'Benutzername existiert schon')
 
 class UserPatch(BaseModel):
-    name: Optional[str] = None; role: Optional[str] = None; active: Optional[bool] = None; password: Optional[str] = None
+    name: Optional[str] = None; role: Optional[str] = None; active: Optional[bool] = None; alle_listen: Optional[bool] = None; password: Optional[str] = None
 
 @app.put('/api/users/{uid}')
 def patch_user(uid: int, b: UserPatch, a=Depends(admin)):
     if uid == a['id'] and (b.active is False or (b.role and b.role != 'admin')):
         raise HTTPException(400, 'Eigenes Konto nicht sperren/herabstufen')
+    if b.role is not None and b.role not in ROLES: raise HTTPException(400, 'Rolle ungültig')
     if b.name is not None: q('UPDATE users SET name=%s WHERE id=%s', (b.name, uid))
-    if b.role in ('admin', 'user'): q('UPDATE users SET role=%s WHERE id=%s', (b.role, uid))
+    if b.role: q('UPDATE users SET role=%s WHERE id=%s', (b.role, uid))
     if b.active is not None: q('UPDATE users SET active=%s WHERE id=%s', (b.active, uid))
+    if b.alle_listen is not None: q('UPDATE users SET alle_listen=%s WHERE id=%s', (b.alle_listen, uid))
     if b.password:
         if len(b.password) < 8: raise HTTPException(400, 'Passwort: mindestens 8 Zeichen')
         q('UPDATE users SET pw=%s WHERE id=%s', (hash_pw(b.password), uid))
@@ -269,7 +295,7 @@ def wagon(wid: int, u=Depends(user)):
     return w
 
 @app.post('/api/wagons')
-def wagon_new(b: Wagon, u=Depends(user)):
+def wagon_new(b: Wagon, u=Depends(writer)):
     check_wagon(b); b.nummer = clean_num(b.nummer)
     vals = [getattr(b, c) for c in WCOLS]
     try:
@@ -278,7 +304,7 @@ def wagon_new(b: Wagon, u=Depends(user)):
         raise HTTPException(400, 'Wagen existiert schon')
 
 @app.put('/api/wagons/{wid}')
-def wagon_put(wid: int, b: Wagon, u=Depends(user)):
+def wagon_put(wid: int, b: Wagon, u=Depends(writer)):
     check_wagon(b); b.nummer = clean_num(b.nummer)
     try:
         q(f"UPDATE wagons SET {','.join(c + '=%s' for c in WCOLS)},updated_by=%s,updated_at=now() WHERE id=%s", [getattr(b, c) for c in WCOLS] + [u['name'], wid])
@@ -443,7 +469,7 @@ def locos(u=Depends(user)):
     return q('SELECT * FROM locos ORDER BY nummer')
 
 @app.post('/api/locos')
-def loco_new(b: Loco, u=Depends(user)):
+def loco_new(b: Loco, u=Depends(writer)):
     n = loco_num(b.nummer); loco_hb(b)
     try:
         return q('INSERT INTO locos(nummer,gewicht,achsen,laenge,bw,hb_kn,hb_boden,hb_art,bemerkung,name,updated_by) VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id',
@@ -452,7 +478,7 @@ def loco_new(b: Loco, u=Depends(user)):
         raise HTTPException(400, 'Lok existiert schon')
 
 @app.put('/api/locos/{lid}')
-def loco_put(lid: int, b: Loco, u=Depends(user)):
+def loco_put(lid: int, b: Loco, u=Depends(writer)):
     n = loco_num(b.nummer); loco_hb(b)
     q('UPDATE locos SET nummer=%s,gewicht=%s,achsen=%s,laenge=%s,bw=%s,hb_kn=%s,hb_boden=%s,hb_art=%s,bemerkung=%s,name=%s,updated_by=%s,updated_at=now() WHERE id=%s',
       (n, b.gewicht, b.achsen, b.laenge, Jsonb(b.bw), b.hb_kn, b.hb_boden, b.hb_art, b.bemerkung, (b.name or '').strip(), u['name'], lid)); return {}
@@ -470,15 +496,30 @@ def damages(wid: int, u=Depends(user)):
     return q('SELECT * FROM damages WHERE wagon_id=%s ORDER BY (status=\'offen\') DESC, created_at DESC', (wid,))
 
 @app.post('/api/wagons/{wid}/damages')
-def damage_new(wid: int, b: Damage, u=Depends(user)):
+def damage_new(wid: int, b: Damage, u=Depends(writer)):
     if not b.text.strip(): raise HTTPException(400, 'Text fehlt')
     return q('INSERT INTO damages(wagon_id,text,code,created_by) VALUES(%s,%s,%s,%s) RETURNING id', (wid, b.text.strip(), b.code, u['name']), one=True)
+
+@app.get('/api/damages')
+def damages_all(status: str = 'offen', search: str = '', u=Depends(wagenmeister)):
+    if status not in ('offen', 'behoben', 'alle'): raise HTTPException(400, 'Status ungültig')
+    where, args = ['true'], []
+    if status != 'alle': where.append('d.status=%s'); args.append(status)
+    s = search.strip()
+    if s:
+        d = calc.digits(s); nr = d if d and not any(ch.isalpha() or ch == '.' for ch in s) else s
+        where.append('(w.nummer LIKE %s OR w.gattung ILIKE %s OR d.text ILIKE %s OR d.code ILIKE %s OR d.created_by ILIKE %s)')
+        args += ['%' + nr + '%', *['%' + s + '%'] * 3, '%' + s + '%']
+    frm = ' FROM damages d JOIN wagons w ON w.id=d.wagon_id WHERE ' + ' AND '.join(where)
+    return dict(total=q('SELECT count(*)::int AS n' + frm, args, one=True)['n'],
+                offen=q("SELECT count(*)::int AS n, count(DISTINCT wagon_id)::int AS wagen FROM damages WHERE status='offen'", one=True),
+                rows=q("SELECT d.*, w.nummer, w.gattung" + frm + " ORDER BY (d.status='offen') DESC, d.created_at DESC LIMIT 500", args))
 
 class DamageStatus(BaseModel):
     status: str
 
 @app.put('/api/damages/{did}')
-def damage_status(did: int, b: DamageStatus, u=Depends(user)):
+def damage_status(did: int, b: DamageStatus, u=Depends(writer)):
     if b.status == 'behoben':
         q("UPDATE damages SET status='behoben',fixed_by=%s,fixed_at=now() WHERE id=%s", (u['name'], did))
     else:
@@ -493,41 +534,129 @@ def damage_del(did: int, a=Depends(admin)):
 class Train(BaseModel):
     titel: str; data: dict
 
+def check_data(d):
+    """Grundform prüfen, damit ein kaputter Datensatz nicht die Übersicht aller Benutzer stört."""
+    for k in ('wagons', 'loks'):
+        v = d.get(k, [])
+        if not isinstance(v, list) or any(not isinstance(e, dict) or type(e.get('id')) is not int or not 0 < e['id'] < 2**31
+                                          or type(e.get('lok', False)) is not bool for e in v):
+            raise HTTPException(400, f'Zugdaten ungültig ({k})')
+
+def sees_all(u): return u['role'] in ('admin', 'dispo') or u['alle_listen']
+def may_edit(t, u): return u['role'] == 'admin' or (u['role'] != 'dispo' and t['created_by_id'] == u['id'])
+
+TSEL = 'SELECT t.*, cu.name AS ersteller FROM trains t LEFT JOIN users cu ON cu.id=t.created_by_id'
+
+def load_train(tid, u):
+    t = q(TSEL + ' WHERE t.id=%s', (tid,), one=True)
+    if not t: raise HTTPException(404, 'Nicht gefunden')
+    if not sees_all(u) and t['created_by_id'] != u['id']: raise HTTPException(403, 'Keine Berechtigung für diesen Zug')
+    return t
+
+def lock_train(c, tid, u, status):
+    """Zug für eine Änderung sperren; prüft Berechtigung und erwarteten Status."""
+    t = c.execute(TSEL + ' WHERE t.id=%s FOR UPDATE OF t', (tid,)).fetchone()
+    if not t: raise HTTPException(404, 'Nicht gefunden')
+    if not may_edit(t, u): raise HTTPException(403, 'Nur der Ersteller darf diesen Zug bearbeiten')
+    if t['status'] != status:
+        raise HTTPException(409, 'Der Zug ist abgeschlossen – zum Ändern erst wieder öffnen' if status == 'offen' else 'Der Zug ist nicht abgeschlossen')
+    return t
+
 @app.get('/api/trains')
-def trains(u=Depends(user)):
-    return q("SELECT id,titel,updated_by,updated_at,data->>'datum' AS datum,jsonb_array_length(COALESCE(data->'wagons','[]')) AS n FROM trains ORDER BY updated_at DESC LIMIT 200")
+def trains(zug: str = '', wagen: str = '', von: str = '', bis: str = '', ersteller: Optional[int] = None, status: str = '', u=Depends(user)):
+    sicht, args = ('true', []) if sees_all(u) else ('t.created_by_id=%s', [u['id']])
+    where = [sicht]; wargs = list(args)
+    def f(sql, *a): where.append(sql); wargs.extend(a)
+    if zug.strip(): f("t.data->>'zug' ILIKE %s", '%' + zug.strip() + '%')
+    if calc.digits(wagen):
+        n = '%' + calc.digits(wagen) + '%'   # abgeschlossen: eingefrorene Nummern, sonst aktuelle Stammdaten
+        f("""CASE WHEN t.snapshot IS NOT NULL THEN EXISTS (SELECT 1 FROM jsonb_array_elements(t.snapshot->'calc'->'wagons') e WHERE e->>'nummer' LIKE %s)
+             ELSE EXISTS (SELECT 1 FROM jsonb_array_elements(COALESCE(t.data->'wagons','[]')) e
+               LEFT JOIN wagons w ON w.id=(e->>'id')::int AND NOT COALESCE((e->>'lok')::boolean,false)
+               LEFT JOIN locos l ON l.id=(e->>'id')::int AND COALESCE((e->>'lok')::boolean,false)
+               WHERE COALESCE(w.nummer,l.nummer) LIKE %s) END""", n, n)
+    if von: f("t.data->>'datum' >= %s", von)
+    if bis: f("t.data->>'datum' <= %s AND t.data->>'datum' <> ''", bis)
+    if ersteller is not None: f('t.created_by_id=%s', ersteller)
+    if status: f('t.status=%s', status)
+    w = ' WHERE ' + ' AND '.join(where)
+    rows = q("""SELECT t.id,t.titel,t.status,t.updated_by,t.updated_at,t.created_by_id,cu.name AS ersteller,t.data->>'datum' AS datum,
+                jsonb_array_length(COALESCE(t.data->'wagons','[]')) AS n FROM trains t LEFT JOIN users cu ON cu.id=t.created_by_id""" + w + ' ORDER BY t.updated_at DESC LIMIT 200', wargs)
+    for r in rows: r['darf_bearbeiten'] = may_edit(r, u)
+    return dict(rows=rows, total=q('SELECT count(*)::int AS n FROM trains t' + w, wargs, one=True)['n'],
+                ersteller=q('SELECT DISTINCT cu.id,cu.name FROM trains t JOIN users cu ON cu.id=t.created_by_id WHERE ' + sicht + ' ORDER BY cu.name', args))
 
 @app.get('/api/trains/{tid}')
 def train(tid: int, u=Depends(user)):
-    t = q('SELECT * FROM trains WHERE id=%s', (tid,), one=True)
-    if not t: raise HTTPException(404, 'Nicht gefunden')
+    t = load_train(tid, u); s = t.pop('snapshot')
+    t['stamm'] = dict(wagons=s['wagons'], locos=s['locos']) if s else None   # eingefrorene Stammdaten
+    t['darf_bearbeiten'] = may_edit(t, u)
+    t['log'] = q('SELECT aktion,wer,am FROM train_log WHERE train_id=%s ORDER BY id', (tid,))
     return t
 
 @app.post('/api/trains')
-def train_new(b: Train, u=Depends(user)):
-    return q('INSERT INTO trains(titel,data,updated_by) VALUES(%s,%s,%s) RETURNING id', (b.titel, Jsonb(b.data), u['name']), one=True)
+def train_new(b: Train, u=Depends(writer)):
+    check_data(b.data)
+    return q('INSERT INTO trains(titel,data,updated_by,created_by_id) VALUES(%s,%s,%s,%s) RETURNING id', (b.titel, Jsonb(b.data), u['name'], u['id']), one=True)
 
 @app.put('/api/trains/{tid}')
-def train_put(tid: int, b: Train, u=Depends(user)):
-    q('UPDATE trains SET titel=%s,data=%s,updated_by=%s,updated_at=now() WHERE id=%s', (b.titel, Jsonb(b.data), u['name'], tid)); return {}
+def train_put(tid: int, b: Train, u=Depends(writer)):
+    check_data(b.data)
+    with pool.connection() as c:
+        lock_train(c, tid, u, 'offen')
+        c.execute('UPDATE trains SET titel=%s,data=%s,updated_by=%s,updated_at=now() WHERE id=%s', (b.titel, Jsonb(b.data), u['name'], tid))
+    return {}
+
+@app.post('/api/trains/{tid}/close')
+def train_close(tid: int, u=Depends(writer)):
+    """Abschließen: Stammdaten und Berechnung einfrieren, spätere Änderungen an Wagen/Loks wirken nicht mehr."""
+    with pool.connection() as c:
+        t = lock_train(c, tid, u, 'offen')
+        ws, ls = load_stamm(t, lambda s, a: c.execute(s, a).fetchall())
+        snap = _num(dict(calc=calc_result(t, ws, ls), wagons=list(ws.values()), locos=list(ls.values())))
+        c.execute("UPDATE trains SET status='abgeschlossen',snapshot=%s WHERE id=%s", (Jsonb(snap, dumps=lambda o: json.dumps(o, default=str)), tid))
+        c.execute("INSERT INTO train_log(train_id,aktion,wer) VALUES(%s,'abgeschlossen',%s)", (tid, u['name']))
+    return {}
+
+@app.post('/api/trains/{tid}/reopen')
+def train_reopen(tid: int, u=Depends(writer)):
+    with pool.connection() as c:
+        lock_train(c, tid, u, 'abgeschlossen')
+        c.execute("UPDATE trains SET status='offen',snapshot=NULL WHERE id=%s", (tid,))
+        c.execute("INSERT INTO train_log(train_id,aktion,wer) VALUES(%s,'wieder geöffnet',%s)", (tid, u['name']))
+    return {}
 
 @app.post('/api/trains/{tid}/copy')
-def train_copy(tid: int, u=Depends(user)):
-    t = train(tid, u)
+def train_copy(tid: int, u=Depends(writer)):
+    t = load_train(tid, u)
     d = dict(t['data']); d['datum'] = ''; d['vorb'] = {}; d['abst'] = {}
+    if t['created_by_id'] != u['id']: d['name'] = u['name']   # fremde Vorlage: eigener Name auf den Vordrucken
     d['wagons'] = [dict(e, abst={}) for e in d.get('wagons', [])]
-    return q('INSERT INTO trains(titel,data,updated_by) VALUES(%s,%s,%s) RETURNING id', (t['titel'] + ' (Kopie)', Jsonb(d), u['name']), one=True)
+    return q('INSERT INTO trains(titel,data,updated_by,created_by_id) VALUES(%s,%s,%s,%s) RETURNING id', (t['titel'] + ' (Kopie)', Jsonb(d), u['name'], u['id']), one=True)
 
 @app.delete('/api/trains/{tid}')
-def train_del(tid: int, u=Depends(user)):
-    q('DELETE FROM trains WHERE id=%s', (tid,)); return {}
+def train_del(tid: int, u=Depends(writer)):
+    with pool.connection() as c:
+        lock_train(c, tid, u, 'offen')
+        c.execute('DELETE FROM trains WHERE id=%s', (tid,))
+    return {}
 
-def calc_train(t, u):
-    ids = [e['id'] for e in t['data'].get('wagons', []) if not e.get('lok')]
-    ws = {w['id']: w for w in (q(WSEL + ' WHERE w.id = ANY(%s)', (ids,)) if ids else [])}
-    lids = [e['id'] for e in t['data'].get('loks', [])] + [e['id'] for e in t['data'].get('wagons', []) if e.get('lok')]
-    ls = {l['id']: l for l in (q('SELECT * FROM locos WHERE id = ANY(%s)', (lids,)) if lids else [])}
-    return calc.build(t['data'], ws, ls, t['data'].get('name') or u['name'])
+def load_stamm(t, run):
+    """Wagen und Loks des Zuges aus der Datenbank: ({id: Wagen}, {id: Lok})"""
+    e_w = t['data'].get('wagons', [])
+    ids = [e['id'] for e in e_w if not e.get('lok')]
+    lids = [e['id'] for e in t['data'].get('loks', [])] + [e['id'] for e in e_w if e.get('lok')]
+    ws = run(WSEL + ' WHERE w.id = ANY(%s)', (ids,)) if ids else []
+    ls = run('SELECT * FROM locos WHERE id = ANY(%s)', (lids,)) if lids else []
+    return {w['id']: w for w in ws}, {l['id']: l for l in ls}
+
+def calc_result(t, ws, ls):
+    d = calc.build(t['data'], ws, ls, t['data'].get('name') or t['ersteller'] or t['updated_by'] or '')
+    d['damage_warn'] = [f"{w['nummer']}: {w['schaden']} offene(r) Schaden" for w in d['wagons'] if w['schaden']]
+    return d
+
+def calc_train(t):
+    return t['snapshot']['calc'] if t['snapshot'] else calc_result(t, *load_stamm(t, q))
 
 def _num(o):
     import decimal
@@ -538,18 +667,16 @@ def _num(o):
 
 @app.get('/api/trains/{tid}/calc')
 def train_calc(tid: int, u=Depends(user)):
-    d = calc_train(train(tid, u), u)
-    d['damage_warn'] = [f"{w['nummer']}: {w['schaden']} offene(r) Schaden" for w in d['wagons'] if w['schaden']]
-    return _num(d)
+    return _num(calc_train(load_train(tid, u)))
 
 KINDS = {'wagenliste': 'Wagenliste', 'bremszettel': 'Bremszettel', 'abstellung': 'Meldezettel Abstellung', 'zugvorbereitung': 'Meldezettel Zugvorbereitung'}
 
 @app.get('/api/trains/{tid}/pdf/{kind}')
 def train_pdf(tid: int, kind: str, u=Depends(user)):
-    t = train(tid, u)
+    t = load_train(tid, u)
     kinds = list(KINDS) if kind == 'alle' else [kind]
     if any(k not in KINDS for k in kinds): raise HTTPException(404, 'Unbekannter Vordruck')
-    d = _num(calc_train(t, u))
+    d = _num(calc_train(t))
     pdf = forms.render(d, kinds)
     fn = f"{'Alle Vordrucke' if kind == 'alle' else KINDS[kind]} Zug {d['zug'] or t['id']}.pdf".replace('/', '-')
     return Response(pdf, media_type='application/pdf', headers={'Content-Disposition': f'inline; filename="{fn}"'})

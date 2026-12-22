@@ -150,6 +150,11 @@ def wagenmeister(u=Depends(user)):
         raise HTTPException(403, 'Nur Wagenmeister oder Admin')
     return u
 
+def abstellen(u=Depends(user)):
+    if u['role'] not in ('admin', 'dispo', 'wagenmeister'):
+        raise HTTPException(403, 'Nur Dispo, Wagenmeister oder Admin')
+    return u
+
 # ---------- Auth ----------
 class Login(BaseModel):
     username: str; password: str
@@ -754,7 +759,7 @@ def standorte(wagen: str = '', ort: str = '', u=Depends(dispo)):
                          WHERE e.lok=s.lok AND e.wid=s.wid AND e.zug_id<>s.zug_id AND (e.datum>s.datum
                            OR (e.datum=s.datum AND NOT (e.bst<>'' AND e.uhrzeit<>'' AND s.uhrzeit<>'')))) AS danach FROM s""" + w + ' ORDER BY datum DESC,bst,gleis,nummer LIMIT 300', args))
 
-# ---------- Abstellplan Göppingen (ansehen: alle, ändern: Dispo/Admin) ----------
+# ---------- Abstellplan Göppingen (ansehen: alle, Fahrzeuge: Dispo/Wagenmeister/Admin, Gleise und Weichen: Dispo/Admin) ----------
 GOE = "(COALESCE({0},'') ~* 'g(ö|Ö|oe)ppingen' OR COALESCE({0},'') ~* '^\\s*TGO\\s*$')"   # Betriebsstelle im Meldezettel
 HEUTE = "to_char(now() AT TIME ZONE 'Europe/Berlin','YYYY-MM-DD')"
 PSEL = """SELECT p.gleis,p.pos,p.seit,p.wer,p.weg_zug, CASE WHEN p.wagon_id IS NOT NULL THEN 'w'||p.wagon_id ELSE 'l'||p.loco_id END AS key,
@@ -783,7 +788,7 @@ def prellbock_weg(ws):
 def meldungen(run):
     """Fahrzeuge, deren letzte gemeldete Abstellung (bis heute) Göppingen ist und die seither in keinem abgeschlossenen Zug waren."""
     return run("""WITH e AS (
-      SELECT t.id AS zug_id, t.titel, t.status, t.data->>'datum' AS datum, COALESCE(t.data->'abst'->>'uhrzeit','') AS uhrzeit,
+      SELECT t.id AS zug_id, t.titel, t.created_by_id, t.status, t.data->>'datum' AS datum, COALESCE(t.data->'abst'->>'uhrzeit','') AS uhrzeit,
         btrim(COALESCE(t.data->'abst'->>'bst','')) AS bst, btrim(COALESCE(t.data->'abst'->>'gleis','')) AS gleis, x.nr,
         (x.v->>'id')::int AS wid, COALESCE((x.v->>'lok')::boolean,false) AS lok
       FROM trains t, jsonb_array_elements(COALESCE(t.data->'wagons','[]')) WITH ORDINALITY x(v,nr) WHERE COALESCE(t.data->>'datum','')<>''),
@@ -791,7 +796,7 @@ def meldungen(run):
     ort AS (SELECT DISTINCT ON (lok,wid) * FROM f WHERE bst<>'' ORDER BY lok,wid,datum DESC,uhrzeit DESC,zug_id DESC),
     da AS (SELECT * FROM ort WHERE (zuletzt_weg IS NULL OR zuletzt_weg<=datum) AND """ + GOE.format('bst') + """)
     SELECT CASE WHEN da.lok THEN 'l' ELSE 'w' END||da.wid AS key, concat_ws('|',da.zug_id,da.datum,da.uhrzeit,da.gleis) AS meldung,
-      da.zug_id,da.titel,da.datum,da.uhrzeit,da.gleis,da.lok,COALESCE(w.nummer,l.nummer) AS nummer,
+      da.zug_id,da.titel,da.created_by_id,da.datum,da.uhrzeit,da.gleis,da.lok,COALESCE(w.nummer,l.nummer) AS nummer,
       CASE WHEN da.lok THEN COALESCE(NULLIF(l.name,''),'Lok') ELSE w.gattung END AS gattung, COALESCE(w.laenge,l.laenge) AS laenge
     FROM da LEFT JOIN wagons w ON w.id=da.wid AND NOT da.lok LEFT JOIN locos l ON l.id=da.wid AND da.lok
     WHERE COALESCE(w.id,l.id) IS NOT NULL
@@ -804,7 +809,7 @@ def gleis_aus_text(text, gleise):
 
 @app.get('/api/abstellplan')
 def abstellplan(u=Depends(user)):
-    darf = u['role'] in ('admin', 'dispo')
+    darf = u['role'] in ('admin', 'dispo'); darf_fz = darf or u['role'] == 'wagenmeister'
     gl, we = plan_gleise(q), plan_weichen(q)
     fz = q(PSEL + ' ORDER BY p.gleis,p.pos,p.id')
     sch = {r['wagon_id']: r['n'] for r in q("SELECT wagon_id,count(*)::int AS n FROM damages WHERE status='offen' GROUP BY wagon_id")}
@@ -824,15 +829,15 @@ def abstellplan(u=Depends(user)):
         f['weg'] = zug(w) if w and w['faellig'] else None
         f['eingeplant'] = zug(w) if w and not w['faellig'] else zug(plan[f['key']]) if f['key'] in plan else None
     vor = []
-    if darf:
+    if darf_fz:
         erl = {r['fzg']: r['meldung'] for r in q('SELECT * FROM plan_erledigt')}; steht = {f['key']: f['gleis'] for f in fz}
         for m in meldungen(q):
             if erl.get(m['key']) == m['meldung']: continue
             m['ziel'] = gleis_aus_text(m['gleis'], gl); m['steht'] = steht.get(m['key'])
             if m['steht'] and m['steht'] == m['ziel']: continue
-            vor.append(m)
+            m['zug'] = zug(dict(id=m['zug_id'], titel=m.pop('titel'), created_by_id=m.pop('created_by_id'))); vor.append(m)
     wege, ziel = prellbock_weg(we)
-    return _num(dict(darf=darf, bild=dict(gleise=gleisplan.GLEISE, weichen=gleisplan.WEICHEN, verbindungen=gleisplan.VERBINDUNGEN, texte=gleisplan.TEXTE),
+    return _num(dict(darf=darf, darf_fz=darf_fz, bild=dict(gleise=gleisplan.GLEISE, weichen=gleisplan.WEICHEN, verbindungen=gleisplan.VERBINDUNGEN, texte=gleisplan.TEXTE),
                      gleise=gl, weichen=we, prellbock=dict(weichen=wege, gleis=ziel), fahrzeuge=fz, vorschlaege=vor))
 
 class Fahrzeuge(BaseModel):
@@ -890,7 +895,7 @@ def plan_abfahrt(c, t):
               (t['id'], [x['id'] for x in e if not x.get('lok')], [x['id'] for x in e if x.get('lok')] + [x['id'] for x in d.get('loks', [])], d.get('datum') or '', d.get('datum') or ''))
 
 @app.post('/api/abstellplan/setzen')
-def plan_setzen(b: Setzen, u=Depends(dispo)):
+def plan_setzen(b: Setzen, u=Depends(abstellen)):
     ks = fz_keys(b)
     if b.ende not in ('links', 'rechts'): raise HTTPException(400, 'Ende ungültig')
     with pool.connection() as c:
@@ -913,7 +918,7 @@ def plan_setzen(b: Setzen, u=Depends(dispo)):
     return {}
 
 @app.post('/api/abstellplan/reihenfolge')
-def plan_reihe(b: Reihe, u=Depends(dispo)):
+def plan_reihe(b: Reihe, u=Depends(abstellen)):
     ks = fz_keys(b)
     with pool.connection() as c:
         run = plan_sperre(c); da = {f['key']: f for f in run(PSEL + ' WHERE p.gleis=%s', (b.gleis,))}
@@ -923,7 +928,7 @@ def plan_reihe(b: Reihe, u=Depends(dispo)):
     return {}
 
 @app.post('/api/abstellplan/entfernen')
-def plan_entfernen(b: Entfernen, u=Depends(dispo)):
+def plan_entfernen(b: Entfernen, u=Depends(abstellen)):
     ks = fz_keys(b)
     with pool.connection() as c:
         run = plan_sperre(c); fs = plan_lage(run, ks); namen = {g['id']: g['name'] for g in plan_gleise(run)}
@@ -933,7 +938,7 @@ def plan_entfernen(b: Entfernen, u=Depends(dispo)):
     return {}
 
 @app.post('/api/abstellplan/steht-noch')
-def plan_steht(b: Fahrzeuge, u=Depends(dispo)):
+def plan_steht(b: Fahrzeuge, u=Depends(abstellen)):
     ks = fz_keys(b)
     with pool.connection() as c:
         run = plan_sperre(c); fs = plan_lage(run, ks)
@@ -942,7 +947,7 @@ def plan_steht(b: Fahrzeuge, u=Depends(dispo)):
     return {}
 
 @app.post('/api/abstellplan/vorschlag-ausblenden')
-def plan_vorschlag_aus(b: Fahrzeuge, u=Depends(dispo)):
+def plan_vorschlag_aus(b: Fahrzeuge, u=Depends(abstellen)):
     ks = fz_keys(b)
     with pool.connection() as c: melden_erledigt(c, plan_sperre(c), set(ks))
     return {}

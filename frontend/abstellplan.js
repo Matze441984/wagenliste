@@ -1,5 +1,5 @@
 'use strict';
-// ================= Abstellplan Göppingen (ansehen: alle, ändern: Dispo/Admin) =================
+// ================= Abstellplan Göppingen (ansehen: alle, Fahrzeuge: Dispo/Wagenmeister/Admin, Gleise und Weichen: Dispo/Admin) =================
 // Nutzt die Helfer aus app.js. Zeichnung und Zustand kommen fertig vom Server (/api/abstellplan).
 const PL = { sel: new Map(), akt: '30', q: '', ende: 'rechts', wahl: false }; // sel: Schlüssel (w12/l3) -> Fahrzeug
 const PRI = { W: [-1, 0], E: [1, 0], NE: [.62, -.78], NW: [-.62, -.78], SE: [.62, .78], SW: [-.62, .78] };
@@ -7,7 +7,7 @@ const PRI = { W: [-1, 0], E: [1, 0], NE: [.62, -.78], NW: [-.62, -.78], SE: [.62
 async function planView(app) {
   let P = null, seq = 0, treffer = [];
   app.innerHTML = layout('abstellplan', `<div class="row"><h1>Abstellplan Göppingen</h1><span class="sp" style="flex:1"></span><input id="pq" type="search" placeholder="Fahrzeug suchen (Nummer, Gattung)" style="max-width:300px"></div>
-  <p class="muted" style="margin-top:0">Zeigt, was die Dispo eingetragen hat. Kein Nachweis, dass ein Gleis frei ist. Weichen werden hier nur eingetragen, nicht gestellt.</p>
+  <p class="muted" style="margin-top:0">Zeigt, was Dispo und Wagenmeister eingetragen haben. Kein Nachweis, dass ein Gleis frei ist. Weichen werden hier nur eingetragen, nicht gestellt.</p>
   <div id="ptr"></div><div id="psel" class="planbar" hidden></div>
   <div class="card"><div id="pkopf"></div><div class="scroll"><svg id="ps" class="plan" viewBox="0 15 1800 625" font-family="system-ui,sans-serif"></svg></div>
    <div class="muted planleg"><i class="fw"></i>Wagen<i class="fs"></i>offener Schaden<i class="fe"></i>in einem Zug eingeplant<i class="fa"></i>vermutlich abgefahren<i class="fl"></i>Lok<i class="wl"></i>eingetragene Weichenlage<i class="wq"></i>Lage nicht eingetragen<i class="wx"></i>Weiche nicht benutzbar</div></div>
@@ -26,7 +26,7 @@ async function planView(app) {
     const my = ++seq, r = await api('/abstellplan'); if (my !== seq || !da()) return;
     P = r; const neu = new Map(P.fahrzeuge.map(f => [f.key, f]));
     for (const [k, f] of PL.sel) { if (neu.has(k)) PL.sel.set(k, neu.get(k)); else if (f.gleis) PL.sel.delete(k); }
-    if (!P.darf) { PL.sel.clear(); PL.wahl = false; }
+    if (!P.darf_fz) PL.sel.clear(); if (!P.darf) PL.wahl = false;
     if (!G(PL.akt)) PL.akt = '30';
     draw(); if ($('#pv').open) verlauf();
   };
@@ -51,7 +51,7 @@ async function planView(app) {
     else for (let i = a.length - 2; i >= 0; i--) if (s(a[i]) && !s(a[i + 1])) [a[i], a[i + 1]] = [a[i + 1], a[i]];
     if (a.join() !== auf(PL.akt).map(f => f.key).join()) tu('reihenfolge', { gleis: PL.akt, fahrzeuge: a });
   };
-  const waehlen = f => { if (!P.darf) return; if (PL.sel.has(f.key)) PL.sel.delete(f.key); else PL.sel.set(f.key, f); };
+  const waehlen = f => { if (!P.darf_fz) return; if (PL.sel.has(f.key)) PL.sel.delete(f.key); else PL.sel.set(f.key, f); };
   const weg = (keys, abgefahren) => tu('entfernen', { fahrzeuge: keys, abgefahren }, abgefahren ? 'Als abgefahren ausgetragen' : 'Aus dem Plan genommen');
 
   function weicheDlg(id) {
@@ -101,17 +101,17 @@ async function planView(app) {
       for (const w of fs) { const l = Math.max((w.laenge || 0) * f, 3); h += `<rect class="f ${klasse(w)} ${PL.sel.has(w.key) ? 'sel' : ''} ${passt(w) ? '' : 'dim'}" data-f="${w.key}" x="${x}" y="${b.y - 8}" width="${l}" height="16" rx="3"><title>${esc([fmtN(w.nummer), w.gattung, ...info(w)].filter(Boolean).join(' · '))}</title></rect>`; x += l; }
       h += '</g>';
     }
-    $('#ps').setAttribute('class', 'plan' + (PL.wahl ? ' wahl' : '') + (PL.sel.size ? ' ziel' : '') + (P.darf ? ' darf' : ''));
+    $('#ps').setAttribute('class', 'plan' + (PL.wahl ? ' wahl' : '') + (PL.sel.size ? ' ziel' : '') + (P.darf_fz ? ' darf' : ''));
     $('#ps').innerHTML = h + (pw.weichen.length ? `<path class="w42" d="${weg42}"/>` : '') + P.bild.weichen.map(svgWeiche).join('');
     $('#pkopf').innerHTML = `<div class="row">${P.darf ? `<button class="${PL.wahl ? '' : 'sec'}" id="pwb">${PL.wahl ? '✓ Auswahl fertig' : 'Gleise auswählen'}</button><button class="sec" id="pgs">Weichen in Grundstellung</button>` : ''}<span>Zum Prellbock (42): <b>${pgl ? 'Gleis ' + esc(G(pgl).name) : 'nicht durchgehend eingetragen'}</b></span></div>
-     <p class="muted" style="margin:6px 0">${PL.wahl ? 'Gleis anklicken: durchgezogen = zum Abstellen, gestrichelt = nur Andeutung.' : P.darf ? 'Fahrzeuge anklicken, dann das Zielgleis. Weiche anklicken zum Umstellen.' : 'Gleis anklicken, um die Fahrzeuge zu sehen.'}</p>`;
+     <p class="muted" style="margin:6px 0">${PL.wahl ? 'Gleis anklicken: durchgezogen = zum Abstellen, gestrichelt = nur Andeutung.' : P.darf_fz ? 'Fahrzeuge anklicken, dann das Zielgleis.' + (P.darf ? ' Weiche anklicken zum Umstellen.' : '') : 'Gleis anklicken, um die Fahrzeuge zu sehen.'}</p>`;
     if (P.darf) {
       $('#pwb').onclick = () => { PL.wahl = !PL.wahl; draw(); };
       $('#pgs').onclick = () => { const w = P.weichen.filter(x => x.grund != null && x.lage !== x.grund && !x.gesperrt); if (!w.length) return toast('Alle Weichen mit eingetragener Grundstellung liegen schon richtig'); if (confirm(`Diese Weichen in Grundstellung eintragen?\n\n${w.map(x => `Weiche ${x.name}: ${lageT(x.id, x.grund)}`).join('\n')}`)) tu('grundstellung', null, 'Grundstellung eingetragen'); };
     }
     leiste(); detail(); listen(); trefferListe();
   }
-  const karte = f => `<div class="wk ${klasse(f)} ${PL.sel.has(f.key) ? 'sel' : ''}" data-f="${f.key}" ${P.darf ? 'tabindex="0" role="button"' : ''}><b>${fmtN(f.nummer)}</b><div class="muted">${esc(f.gattung || '')} · ${f.laenge ? fmtDe(f.laenge) + ' m' : 'Länge unbekannt'}${f.schaeden ? `<br><span class="err">⚠ ${f.schaeden} offene${f.schaeden > 1 ? ' Schäden' : 'r Schaden'}</span>` : ''}${f.weg ? '<br>vermutlich abgefahren: ' + zugl(f.weg) : ''}${f.eingeplant ? '<br>eingeplant: ' + zugl(f.eingeplant) : ''}<br>seit ${new Date(f.seit).toLocaleDateString('de-DE')} · ${esc(f.wer)}</div></div>`;
+  const karte = f => `<div class="wk ${klasse(f)} ${PL.sel.has(f.key) ? 'sel' : ''}" data-f="${f.key}" ${P.darf_fz ? 'tabindex="0" role="button"' : ''}><b>${fmtN(f.nummer)}</b><div class="muted">${esc(f.gattung || '')} · ${f.laenge ? fmtDe(f.laenge) + ' m' : 'Länge unbekannt'}${f.schaeden ? `<br><span class="err">⚠ ${f.schaeden} offene${f.schaeden > 1 ? ' Schäden' : 'r Schaden'}</span>` : ''}${f.weg ? '<br>vermutlich abgefahren: ' + zugl(f.weg) : ''}${f.eingeplant ? '<br>eingeplant: ' + zugl(f.eingeplant) : ''}<br>seit ${new Date(f.seit).toLocaleDateString('de-DE')} · ${esc(f.wer)}</div></div>`;
   function leiste() {
     const b = $('#psel'), n = PL.sel.size; b.hidden = !n; if (!n) return; b.style.top = $('header.top').offsetHeight + 4 + 'px';
     const fs = [...PL.sel.values()], imPlan = selKeys().filter(k => P.fahrzeuge.some(f => f.key === k)), r = BG(PL.akt).ri;
@@ -128,23 +128,22 @@ async function planView(app) {
     if ($('#pd').contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return; // beim Tippen nicht überschreiben
     const g = G(PL.akt), fs = auf(PL.akt), s = lang(fs), r = BG(PL.akt).ri, k = fs.filter(f => PL.sel.has(f.key)).length, un = fs.filter(f => !f.laenge).length;
     $('#pd').innerHTML = `<div class="row" style="margin-bottom:8px"><h2 style="margin:0">Gleis ${esc(g.name)}: ${fs.length} ${fs.length === 1 ? 'Fahrzeug' : 'Fahrzeuge'}, ${m0(s)} m belegt${g.laenge ? (s > g.laenge ? ` <span class="err">⚠ ${m0(s - g.laenge)} m zu viel</span>` : `, ${m0(g.laenge - s)} m frei`) : ''}</h2><span class="sp" style="flex:1"></span>
-     ${P.darf && fs.length ? `<button class="sec sm" id="pal">${k === fs.length ? 'Keine' : 'Alle'} auswählen</button><button class="sec sm" id="pli" ${k && k < fs.length ? '' : 'disabled'}>◀ Richtung ${r[0]}</button><button class="sec sm" id="pre" ${k && k < fs.length ? '' : 'disabled'}>Richtung ${r[1]} ▶</button><button class="sec sm" id="pum" ${fs.length > 1 ? '' : 'disabled'}>⇅ Reihung umkehren</button>` : ''}</div>
+     ${P.darf_fz && fs.length ? `<button class="sec sm" id="pal">${k === fs.length ? 'Keine' : 'Alle'} auswählen</button><button class="sec sm" id="pli" ${k && k < fs.length ? '' : 'disabled'}>◀ Richtung ${r[0]}</button><button class="sec sm" id="pre" ${k && k < fs.length ? '' : 'disabled'}>Richtung ${r[1]} ▶</button><button class="sec sm" id="pum" ${fs.length > 1 ? '' : 'disabled'}>⇅ Reihung umkehren</button>` : ''}</div>
      ${un ? `<p class="muted">Bei ${un} ${un > 1 ? 'Fahrzeugen' : 'Fahrzeug'} fehlt die Länge in den Stammdaten, sie ist nicht mitgerechnet.</p>` : ''}
      <div class="muted">${g.aktiv ? `◀ ${r[0]} … ${r[1]} ▶` : 'Nicht zum Abstellen ausgewählt.'}</div><div class="row" style="margin:6px 0;align-items:stretch">${fs.map(karte).join('') || '<span class="muted">Keine Fahrzeuge eingetragen.</span>'}</div>
      ${P.darf ? `<div class="row" style="align-items:flex-end"><div><label>Bezeichnung</label><input id="pbz" maxlength="20" value="${esc(g.name)}" style="width:140px"></div><div><label>Nutzlänge (m)</label><input id="pln" inputmode="decimal" value="${g.laenge == null ? '' : String(g.laenge).replace('.', ',')}" placeholder="unbekannt" style="width:110px"></div><button class="sec" id="pgl">Speichern</button></div>` : ''}`;
-    if (!P.darf) return;
-    $('#pgl').onclick = () => { const t = $('#pln').value.trim(), l = num(t); if (t && l == null) return toast('Nutzlänge ist keine Zahl', true); tu('gleise/' + encodeURIComponent(g.id), { name: $('#pbz').value, laenge: l, aktiv: g.aktiv }, 'Gespeichert', 'PUT'); };
-    if (!fs.length) return;
+    if (P.darf) $('#pgl').onclick = () => { const t = $('#pln').value.trim(), l = num(t); if (t && l == null) return toast('Nutzlänge ist keine Zahl', true); tu('gleise/' + encodeURIComponent(g.id), { name: $('#pbz').value, laenge: l, aktiv: g.aktiv }, 'Gespeichert', 'PUT'); };
+    if (!P.darf_fz || !fs.length) return;
     $('#pal').onclick = () => { fs.forEach(f => k === fs.length ? PL.sel.delete(f.key) : PL.sel.set(f.key, f)); draw(); };
     $('#pli').onclick = () => schieben(-1); $('#pre').onclick = () => schieben(1);
     $('#pum').onclick = () => tu('reihenfolge', { gleis: g.id, fahrzeuge: fs.map(f => f.key).reverse() }, 'Reihung umgekehrt');
   }
   function listen() {
     const ab = {}; P.fahrzeuge.filter(f => f.weg).forEach(f => (ab[f.weg.id + '|' + f.weg.titel] ||= []).push(f)); const a = Object.values(ab);
-    $('#pweg').innerHTML = a.length && P.darf ? `<div class="card"><h2>Vermutlich abgefahren</h2><p class="muted">Der Zug wurde abgeschlossen. Erst nach deiner Bestätigung verschwinden die Fahrzeuge aus dem Plan.</p>${a.map((fs, i) => `<div class="res" data-i="${i}"><div class="row"><b>${zugl(fs[0].weg)}</b><span class="muted">${fs.length} ${fs.length > 1 ? 'Fahrzeuge' : 'Fahrzeug'} · Gleis ${[...new Set(fs.map(f => esc(G(f.gleis).name)))].join(', ')}</span><span class="sp" style="flex:1"></span><button class="sm ab">Abgefahren</button><button class="sm sec sn">Steht noch</button></div><div class="muted">${fs.map(f => fmtN(f.nummer)).join(', ')}</div></div>`).join('')}</div>` : '';
+    $('#pweg').innerHTML = a.length && P.darf_fz ? `<div class="card"><h2>Vermutlich abgefahren</h2><p class="muted">Der Zug wurde abgeschlossen. Erst nach deiner Bestätigung verschwinden die Fahrzeuge aus dem Plan.</p>${a.map((fs, i) => `<div class="res" data-i="${i}"><div class="row"><b>${zugl(fs[0].weg)}</b><span class="muted">${fs.length} ${fs.length > 1 ? 'Fahrzeuge' : 'Fahrzeug'} · Gleis ${[...new Set(fs.map(f => esc(G(f.gleis).name)))].join(', ')}</span><span class="sp" style="flex:1"></span><button class="sm ab">Abgefahren</button><button class="sm sec sn">Steht noch</button></div><div class="muted">${fs.map(f => fmtN(f.nummer)).join(', ')}</div></div>`).join('')}</div>` : '';
     $$('#pweg .res').forEach(x => { const ks = a[+x.dataset.i].map(f => f.key); $('.ab', x).onclick = () => weg(ks, true); $('.sn', x).onclick = () => tu('steht-noch', { fahrzeuge: ks }, 'Bleibt im Plan'); });
     const vg = {}; P.vorschlaege.forEach(v => (vg[v.zug_id + '|' + v.datum + v.uhrzeit + v.gleis] ||= []).push(v)); const v = Object.values(vg).sort((x, y) => (y[0].datum + y[0].uhrzeit).localeCompare(x[0].datum + x[0].uhrzeit));
-    $('#pvor').innerHTML = P.darf ? `<div class="card"><h2>Aus Meldezetteln, noch nicht übernommen</h2><p class="muted">Letzte Abstellung laut Meldezettel mit Betriebsstelle Göppingen (oder TGO).</p>${v.slice(0, 30).map((fs, i) => { const e = fs[0], z = e.ziel && G(e.ziel); return `<div class="res" data-i="${i}"><div class="row"><b>${zugl({ id: e.zug_id, titel: e.titel })}</b><span class="muted">${deTag(e.datum)} ${esc(e.uhrzeit)} · ${e.gleis ? 'Gleis laut Zettel: ' + esc(e.gleis) : 'kein Gleis angegeben'} · ${fs.length} ${fs.length > 1 ? 'Fahrzeuge' : 'Fahrzeug'}, ${m0(lang(fs))} m</span><span class="sp" style="flex:1"></span>${z && z.aktiv ? `<button class="sm uz">Auf Gleis ${esc(z.name)}</button>` : ''}<button class="sm sec uw">Auswählen</button><button class="sm sec ua">Ausblenden</button></div><div class="muted">${fs.map(f => fmtN(f.nummer) + (f.steht ? ` (im Plan auf Gleis ${esc(G(f.steht).name)})` : '')).join(', ')}</div></div>`; }).join('') || '<p class="muted">Nichts offen.</p>'}${v.length > 30 ? `<p class="muted">30 von ${v.length} Meldezetteln angezeigt.</p>` : ''}</div>` : '';
+    $('#pvor').innerHTML = P.darf_fz ? `<div class="card"><h2>Aus Meldezetteln, noch nicht übernommen</h2><p class="muted">Letzte Abstellung laut Meldezettel mit Betriebsstelle Göppingen (oder TGO).</p>${v.slice(0, 30).map((fs, i) => { const e = fs[0], z = e.ziel && G(e.ziel); return `<div class="res" data-i="${i}"><div class="row"><b>${zugl(e.zug.id ? e.zug : { titel: 'Meldezettel' })}</b><span class="muted">${deTag(e.datum)} ${esc(e.uhrzeit)} · ${e.gleis ? 'Gleis laut Zettel: ' + esc(e.gleis) : 'kein Gleis angegeben'} · ${fs.length} ${fs.length > 1 ? 'Fahrzeuge' : 'Fahrzeug'}, ${m0(lang(fs))} m</span><span class="sp" style="flex:1"></span>${z && z.aktiv ? `<button class="sm uz">Auf Gleis ${esc(z.name)}</button>` : ''}<button class="sm sec uw">Auswählen</button><button class="sm sec ua">Ausblenden</button></div><div class="muted">${fs.map(f => fmtN(f.nummer) + (f.steht ? ` (im Plan auf Gleis ${esc(G(f.steht).name)})` : '')).join(', ')}</div></div>`; }).join('') || '<p class="muted">Nichts offen.</p>'}${v.length > 30 ? `<p class="muted">30 von ${v.length} Meldezetteln angezeigt.</p>` : ''}</div>` : '';
     $$('#pvor .res').forEach(x => { const fs = v[+x.dataset.i], ks = fs.map(f => f.key); if ($('.uz', x)) $('.uz', x).onclick = () => setzen(ks, fs[0].ziel); $('.uw', x).onclick = () => { fs.forEach(f => PL.sel.set(f.key, P.fahrzeuge.find(y => y.key === f.key) || { key: f.key, nummer: f.nummer, gattung: f.gattung, laenge: f.laenge, lok: f.lok })); draw(); }; $('.ua', x).onclick = () => { if (confirm('Vorschlag ausblenden? Die Fahrzeuge werden nicht in den Plan eingetragen.')) tu('vorschlag-ausblenden', { fahrzeuge: ks }, 'Ausgeblendet'); }; });
   }
   // ---- Suche: hebt im Plan hervor und findet Fahrzeuge aus der Datenbank ----
@@ -159,7 +158,7 @@ async function planView(app) {
   function trefferListe() {
     if (!P) return; const s = PL.q.trim(); if (s.length < 2) { $('#ptr').innerHTML = ''; return; }
     const im = new Map(P.fahrzeuge.map(f => [f.key, f])), t = [...treffer].sort((a, b) => im.has(b.key) - im.has(a.key));
-    $('#ptr').innerHTML = `<div class="card">${t.slice(0, 12).map(f => { const p = im.get(f.key); return `<div class="row" style="padding:3px 0"><span>${f.lok ? '<span class="badge">Lok</span> ' : ''}<b>${fmtN(f.nummer)}</b> ${esc(f.gattung || '')}</span>${p ? `<button class="sm sec th" data-k="${f.key}">Gleis ${esc(G(p.gleis).name)}</button>` : '<span class="muted">nicht im Plan</span>'}${P.darf ? `<button class="sm tw" data-k="${f.key}">${PL.sel.has(f.key) ? 'Abwählen' : 'Auswählen'}</button>` : ''}</div>`; }).join('') || '<span class="muted">Kein Fahrzeug gefunden.</span>'}${t.length > 12 ? `<p class="muted">12 von ${t.length} Treffern angezeigt, bitte genauer suchen.</p>` : ''}</div>`;
+    $('#ptr').innerHTML = `<div class="card">${t.slice(0, 12).map(f => { const p = im.get(f.key); return `<div class="row" style="padding:3px 0"><span>${f.lok ? '<span class="badge">Lok</span> ' : ''}<b>${fmtN(f.nummer)}</b> ${esc(f.gattung || '')}</span>${p ? `<button class="sm sec th" data-k="${f.key}">Gleis ${esc(G(p.gleis).name)}</button>` : '<span class="muted">nicht im Plan</span>'}${P.darf_fz ? `<button class="sm tw" data-k="${f.key}">${PL.sel.has(f.key) ? 'Abwählen' : 'Auswählen'}</button>` : ''}</div>`; }).join('') || '<span class="muted">Kein Fahrzeug gefunden.</span>'}${t.length > 12 ? `<p class="muted">12 von ${t.length} Treffern angezeigt, bitte genauer suchen.</p>` : ''}</div>`;
     $$('#ptr .th').forEach(b => b.onclick = () => { PL.akt = im.get(b.dataset.k).gleis; draw(); });
     $$('#ptr .tw').forEach(b => b.onclick = () => { waehlen(im.get(b.dataset.k) || t.find(f => f.key === b.dataset.k)); draw(); });
   }

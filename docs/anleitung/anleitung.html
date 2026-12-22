@@ -1,0 +1,164 @@
+<!doctype html><html lang="de"><meta charset="utf-8"><title>Wagenliste – Bedienungsanleitung</title>
+<style>
+@page{size:A4;margin:17mm 17mm 18mm}
+body{font:10.3pt/1.48 Inter,"Liberation Sans",Arial,sans-serif;color:#1c1f26;margin:0}
+h1{font-size:30pt;line-height:1.1;margin:0 0 4mm;color:#1a3a8f}
+h2{font-size:17pt;color:#1a3a8f;margin:11mm 0 2.5mm;padding-bottom:1.5mm;border-bottom:1.5px solid #1a3a8f;break-after:avoid}
+h2.neu{break-before:page;margin-top:0} h3{font-size:12pt;margin:6mm 0 1.5mm;break-after:avoid}
+p{margin:0 0 2.5mm} ol,ul{margin:0 0 3mm;padding-left:6mm} li{margin-bottom:1mm}
+figure{margin:3mm 0 4mm;break-inside:avoid} figure img{box-sizing:border-box;max-width:100%;max-height:150mm;border:1px solid #c9cede;border-radius:4px;display:block}
+figcaption{font-size:8.6pt;color:#5a6172;margin-top:1.2mm}
+.n{list-style:none;padding:0} .n li{padding-left:8mm;position:relative;break-inside:avoid} .n b.m{position:absolute;left:0;top:.2mm;width:5.2mm;height:5.2mm;border-radius:50%;background:#d9480f;color:#fff;font-size:8pt;line-height:5.2mm;text-align:center}
+.box{border-left:3.5px solid #d9480f;background:#fdf3ee;padding:2.5mm 4mm;margin:3mm 0 4mm;break-inside:avoid}
+table{border-collapse:collapse;width:100%;margin:2mm 0 4mm;font-size:9.4pt} th,td{border-bottom:1px solid #d5d9e5;padding:1.4mm 2mm;text-align:left;vertical-align:top} th{background:#eef1f8} tr{break-inside:avoid} td.c,th.c{text-align:center}
+.reihe{display:flex;gap:6mm;align-items:flex-start} .reihe figure{flex:1;margin-top:0}
+.toc a{color:inherit;text-decoration:none;display:flex} .toc a span:first-child{flex:1} .toc a{border-bottom:1px dotted #aab;padding:1.3mm 0}
+</style><body>
+<h1>Wagenliste</h1><p style="font-size:15pt;color:#5a6172;margin-bottom:7mm">Bedienungsanleitung</p>
+<p>Mit der Wagenliste stellst du Güterzüge zusammen und druckst Wagenliste, Bremszettel und Meldezettel als PDF. Dazu kommen die Wagen- und Lokdatenbank, Schäden mit Schadcode-Suche, die Dispo-Ansicht und der Abstellplan Göppingen.</p>
+<p>Alle Züge, Fahrzeuge und Namen auf den Bildern sind erfunden. Orange Nummern in den Bildern gehören zu den Erklärungen darunter. Je nach Rolle siehst du nicht jeden Menüpunkt.</p>
+<h3>Inhalt</h3><div class="toc"><!--TOC--></div>
+<div class="box" style="margin-top:7mm"><b>Wichtig:</b> Die App rechnet mit den Daten, die eingetragen sind. Prüfe Wagennummern, Gewichte, Bremsgewichte und die fertigen Vordrucke, bevor du sie verwendest. Es gelten immer die betrieblichen Regelwerke.</div>
+
+<h2 class="neu">Anmelden und Konto</h2>
+<div class="reihe"><figure style="flex:0 0 62mm"><img src="bilder/login.png"><figcaption>Anmeldung</figcaption></figure><div style="flex:1">
+<ol><li>Adresse der App im Browser öffnen.</li><li>Benutzername und Passwort eingeben, <b>Anmelden</b> klicken.</li></ol>
+<p>Du bleibst auf dem Gerät 30 Tage angemeldet. Nach 10 falschen Versuchen ist die Anmeldung 5 Minuten gesperrt. Passwort vergessen? Ein Admin kann ein neues setzen.</p>
+<p>Auf dem Handy kannst du die App über das Browsermenü zum Startbildschirm hinzufügen.</p></div></div>
+<p>Ein Klick auf deinen Namen oben rechts öffnet <b>Konto</b>. Dort änderst du den Namen auf den Vordrucken, dein Passwort und die Darstellung (hell, dunkel oder wie das Gerät). Unten auf der Seite meldest du dich ab.</p>
+<figure><img src="bilder/konto.png" style="max-height:80mm"><figcaption>Konto: Name, Passwort und Darstellung</figcaption></figure>
+
+<h2 class="neu">Wer darf was?</h2>
+<table><tr><th></th><th class="c">Benutzer</th><th class="c">Wagenmeister</th><th class="c">Dispo</th><th class="c">Admin</th></tr>
+<tr><td>Eigene Züge anlegen, bearbeiten, abschließen</td><td class="c">ja</td><td class="c">ja</td><td class="c">–</td><td class="c">ja</td></tr>
+<tr><td>Züge anderer ansehen</td><td class="c">mit Freigabe*</td><td class="c">mit Freigabe*</td><td class="c">ja</td><td class="c">ja</td></tr>
+<tr><td>Züge anderer bearbeiten</td><td class="c">–</td><td class="c">–</td><td class="c">–</td><td class="c">ja</td></tr>
+<tr><td>Neue Wagen und Loks anlegen</td><td class="c">ja</td><td class="c">ja</td><td class="c">ja</td><td class="c">ja</td></tr>
+<tr><td>Vorhandene Wagen und Loks ändern</td><td class="c">ja</td><td class="c">ja</td><td class="c">–</td><td class="c">ja</td></tr>
+<tr><td>Schäden notieren und als behoben markieren</td><td class="c">ja</td><td class="c">ja</td><td class="c">–</td><td class="c">ja</td></tr>
+<tr><td>Übersicht aller Schadmeldungen</td><td class="c">–</td><td class="c">ja</td><td class="c">–</td><td class="c">ja</td></tr>
+<tr><td>Dispo-Ansicht</td><td class="c">–</td><td class="c">–</td><td class="c">ja</td><td class="c">ja</td></tr>
+<tr><td>Abstellplan: Fahrzeuge eintragen</td><td class="c">nur ansehen</td><td class="c">ja</td><td class="c">ja</td><td class="c">ja</td></tr>
+<tr><td>Abstellplan: Gleise und Weichen ändern</td><td class="c">–</td><td class="c">–</td><td class="c">ja</td><td class="c">ja</td></tr>
+<tr><td>Benutzer verwalten, CSV, Tabellenansicht</td><td class="c">–</td><td class="c">–</td><td class="c">–</td><td class="c">ja</td></tr></table>
+<p>* Die Freigabe heißt „Alle Wagenlisten sehen“ und wird vom Admin vergeben.</p>
+
+<h2>Startseite</h2>
+<figure><img src="bilder/start.png" style="max-height:76mm"><figcaption>Startseite</figcaption></figure>
+<ul class="n"><li><b class="m">1</b>Menü. Die aktuelle Seite ist hervorgehoben.</li><li><b class="m">2</b>Neuen Zug anlegen.</li><li><b class="m">3</b>Übersicht in Zahlen.</li><li><b class="m">4</b>Züge von heute. Ein Klick auf die Zugnummer öffnet den Zug.</li><li><b class="m">5</b>Offene Züge, bei denen etwas nicht passt, zum Beispiel fehlende Bremshundertstel.</li></ul>
+
+<h2 class="neu">Einen Zug zusammenstellen</h2>
+<h3>Zugübersicht</h3>
+<figure><img src="bilder/zuege.png" style="max-height:46mm"><figcaption>Menüpunkt „Züge“</figcaption></figure>
+<ul class="n"><li><b class="m">1</b>Neuen Zug anlegen.</li><li><b class="m">2</b>Nach Zugnummer, Wagennummer, Datum oder Status filtern.</li><li><b class="m">3</b>Zug als Vorlage kopieren: Kopf, Loks und Wagen werden übernommen. Datum, Abstellsicherung und beide Meldezettel sind in der Kopie leer.</li><li><b class="m">4</b>Offenen Zug löschen. Abgeschlossene Züge lassen sich nicht löschen.</li></ul>
+<h3>Kopf und Triebfahrzeuge</h3>
+<figure><img src="bilder/zug-kopf.png" style="max-height:74mm"><figcaption>Zugseite, oberer Teil</figcaption></figure>
+<ul class="n"><li><b class="m">1</b>Zug abschließen, wenn alles stimmt.</li><li><b class="m">2</b>Vordrucke als PDF öffnen.</li><li><b class="m">3</b>Kopfdaten: Zugnummer, Datum, Name, Start und Ziel.</li><li><b class="m">4</b>Mindestbremshundertstel. Damit rechnet die App die fehlenden Bremshundertstel aus.</li><li><b class="m">5</b>Arbeitende Lok hinzufügen, mit ✕ wieder entfernen.</li></ul>
+<p>Du musst nichts von Hand speichern. Änderungen sind nach einem kurzen Moment gesichert, oben steht dann „gespeichert“.</p>
+<h3>Wagen hinzufügen</h3>
+<figure><img src="bilder/zug-suche.png"><figcaption>Wagen suchen und in den Zug einstellen</figcaption></figure>
+<ul class="n"><li><b class="m">1</b>Wagennummer (auch ein Teil davon) oder Gattung eingeben.</li><li><b class="m">2</b>Der Wagen fehlt noch in der Datenbank? Hier anlegen, er kommt danach gleich in den Zug.</li><li><b class="m">3</b>Reihung umkehren: Der erste Wagen wird der letzte.</li><li><b class="m">4</b>Treffer in den Zug übernehmen.</li></ul>
+<p>Loks findet die Suche auch. <b>Als Lok im Schlepp</b> stellt sie wie einen Wagen in den Zug. Hat ein Wagen offene Schäden, fragt die App vorher nach.</p>
+<h3>Wagentabelle</h3>
+<figure><img src="bilder/zug-wagen.png"><figcaption>Wagen im Zug</figcaption></figure>
+<ul class="n"><li><b class="m">1</b>Ladung in Tonnen. Gesamtgewicht und Bremsgewicht rechnet die App selbst.</li><li><b class="m">2</b>Bremsgewicht. Nur überschreiben, wenn es abweicht, zum Beispiel mit 0 bei abgesperrter Bremse. Feld leeren heißt: wieder der Wert aus den Stammdaten.</li><li><b class="m">3</b>Von und Nach nur ausfüllen, wenn sie vom Zug abweichen. Grauer Text ist der Wert aus dem Kopf.</li><li><b class="m">4</b>Abstellsicherung für den Meldezettel Abstellung.</li><li><b class="m">5</b>Wagen nach oben oder unten schieben, mit ✕ entfernen.</li></ul>
+<p>Ein Klick auf die Wagennummer öffnet die Stammdaten des Wagens.</p>
+<h3 style="break-before:page;margin-top:0">Zusammenfassung prüfen</h3>
+<figure><img src="bilder/zug-summe.png"><figcaption>Summen des Zuges, laufend neu berechnet</figcaption></figure>
+<p>Achte besonders auf <b>Fehlende Bremshundertstel</b>. Der Wert muss 0 sein, sonst wird er rot. Weitere Hinweise stehen oben bei den PDF-Vordrucken, etwa zu überschriebenen Bremsgewichten oder zu wenig gebremsten Achsen.</p>
+
+<h3>Zug abschließen</h3>
+<p>Ist der Zug fertig, klicke auf <b>Abschließen</b>. Die App zeigt vorher noch einmal alle Hinweise. Danach ist der Zug gesperrt, und spätere Änderungen an Wagen oder Loks wirken sich nicht mehr auf ihn aus.</p>
+<figure><img src="bilder/zug-zu.png"><figcaption>Abgeschlossener Zug</figcaption></figure>
+<p>Mit <b>Wieder öffnen</b> machst du ihn erneut bearbeitbar. Dann gelten wieder die aktuellen Stammdaten. Wer wann abgeschlossen oder geöffnet hat, steht auf der Seite.</p>
+
+<h2 class="neu">Meldezettel und PDF</h2>
+<h3>Meldezettel Abstellung</h3>
+<figure><img src="bilder/zug-abstellung.png"><figcaption>Angaben zur Abstellung am Ende der Zugseite</figcaption></figure>
+<p>Trage Betriebsstelle, Gleis und Uhrzeit ein. Hemmschuhe, Feststellbremsen und Lastwechsel kreuzt du in der Wagentabelle an. Bei mehr als 10 Wagen entstehen weitere Blätter.</p>
+<div class="box">Mit der Betriebsstelle <b>Göppingen</b> oder <b>TGO</b> erscheint die Abstellung als Vorschlag im Abstellplan. Dispo oder Wagenmeister übernehmen sie dort mit einem Klick.</div>
+<h3>Meldezettel Zugvorbereitung</h3>
+<figure><img src="bilder/zug-vorbereitung.png" style="max-height:112mm"><figcaption>Zugvorbereitung</figcaption></figure>
+<p>Bei „durchgeführt“ setzt die App die aktuelle Uhrzeit ein, du kannst sie ändern. Bleibt der Name leer, gilt der Name aus dem Kopf. „Noch offen (Auftrag)“ kreuzt die Tätigkeit auf dem Vordruck als Auftrag an.</p>
+<h3>Vordrucke öffnen</h3>
+<p>Oben auf der Zugseite öffnest du die Vordrucke einzeln oder mit <b>Alle vier</b> in einer Datei. Drucken oder speichern kannst du sie im Browser. Dafür brauchst du eine Internetverbindung.</p>
+<div class="reihe"><figure><img src="bilder/pdf-wagenliste.png"><figcaption>Wagenliste</figcaption></figure><figure><img src="bilder/pdf-bremszettel.png"><figcaption>Bremszettel</figcaption></figure></div>
+<div class="reihe"><figure><img src="bilder/pdf-zugvorbereitung.png"><figcaption>Meldezettel Zugvorbereitung</figcaption></figure><figure><img src="bilder/pdf-abstellung.png"><figcaption>Meldezettel Abstellung</figcaption></figure></div>
+<h2 class="neu">Wagen und Loks</h2>
+<figure><img src="bilder/wagen.png" style="max-height:80mm"><figcaption>Menüpunkt „Wagen“</figcaption></figure>
+<ul class="n"><li><b class="m">1</b>Nach Nummer oder Gattung suchen.</li><li><b class="m">2</b>Neuen Wagen anlegen.</li><li><b class="m">3</b>Zeile anklicken, um den Wagen zu öffnen.</li></ul>
+<h3>Wagen anlegen oder ändern</h3>
+<figure><img src="bilder/wagen-dialog.png"><figcaption>Stammdaten und Schäden eines Wagens</figcaption></figure>
+<ul class="n"><li><b class="m">1</b>Alle 12 Ziffern eingeben. Die App prüft die letzte Ziffer (Prüfziffer). Eine falsche Nummer wird nicht gespeichert.</li><li><b class="m">2</b>Bremsart. Danach richten sich die Felder für das Bremsgewicht: <i>fest</i> ein Wert, <i>Lastwechsel</i> leer, beladen und Umstellgewicht, <i>automatisch</i> der Höchstwert.</li><li><b class="m">3</b>Handbremse: bodenbedienbar steht als „(H)“ auf der Wagenliste, bühnenbedient als „H“, dazu die Festhaltekraft in kN.</li><li><b class="m">4</b>Speichern.</li><li><b class="m">5</b>Schaden als kurze Notiz eintragen, auf Wunsch mit Schadcode.</li><li><b class="m">6</b>Schaden als behoben markieren.</li></ul>
+<p>Gibt es die Nummer schon, meldet die App das sofort und bietet den vorhandenen Wagen an:</p>
+<figure><img src="bilder/dublette.png" style="max-height:48mm"><figcaption>Wagen ist schon erfasst</figcaption></figure>
+<h3>Loks</h3>
+<figure><img src="bilder/loks.png" style="max-height:55mm"><figcaption>Menüpunkt „Loks“</figcaption></figure>
+<p>Loks funktionieren genauso. Trage die Bremsgewichte für die Bremsstellungen G und P ein, die App nimmt den Wert zur Bremsstellung des Zuges.</p>
+
+<h2 class="neu">Schäden und Schadcodes</h2>
+<figure><img src="bilder/schadcodes.png"><figcaption>Schadcode-Suche nach AVV Anlage 9, Stand 1.1.2026</figcaption></figure>
+<ul class="n"><li><b class="m">1</b>Stichwörter oder Code eingeben. Bei mehreren Wörtern müssen alle vorkommen.</li><li><b class="m">2</b>Originalseite des Katalogs öffnen.</li><li><b class="m">3</b>Ausfüllhilfe mit den Mustern K, M, R1 und U.</li><li><b class="m">4</b>Schaden direkt bei einem Wagen eintragen.</li></ul>
+<div class="box">Die Spalte „Maßnahme“ wurde automatisch ausgelesen und kann unvollständig sein. <b>Prüfe deshalb immer die Katalogseite.</b></div>
+<figure><img src="bilder/ausfuellhilfe.png" style="max-height:95mm"><figcaption>Ausfüllhilfe, nur zur Ansicht und nicht zum Drucken</figcaption></figure>
+<p>Die Schadcode-Suche geht auch ohne Internet, wenn die App auf dem Gerät schon einmal geöffnet war. Zum Eintragen am Wagen brauchst du eine Verbindung.</p>
+<h3>Alle Schadmeldungen (Wagenmeister und Admin)</h3>
+<figure><img src="bilder/schaeden.png"><figcaption>Menüpunkt „Schäden“</figcaption></figure>
+<ul class="n"><li><b class="m">1</b>Offene, behobene oder alle Schäden anzeigen.</li><li><b class="m">2</b>Nach Wagennummer, Schadcode, Text oder Melder suchen.</li><li><b class="m">3</b>Als behoben markieren oder wieder öffnen. Name und Zeit werden festgehalten.</li></ul>
+
+<h2 class="neu">Dispo-Ansicht</h2>
+<figure><img src="bilder/dispo.png"><figcaption>Menüpunkt „Dispo“ (Dispo und Admin)</figcaption></figure>
+<ul class="n"><li><b class="m">1</b>Tag wählen, mit den Pfeilen blättern oder zurück zu heute.</li><li><b class="m">2</b>Alle Züge des Tages mit Länge, Gewicht, Bremshundertsteln, Status und Hinweisen.</li><li><b class="m">3</b>Wagenstandorte suchen, nach Wagennummer oder Betriebsstelle.</li></ul>
+<p>Der Standort kommt aus dem letzten Meldezettel Abstellung. Steht etwas unter „Danach auch in“, ist der Wagen vielleicht schon weiter. Ist ein Wagen an einem Tag in mehreren Zügen eingeplant, weist die Ansicht darauf hin.</p>
+
+<h2 class="neu">Abstellplan Göppingen</h2>
+<div class="box"><b>Der Plan ist nur eine Übersicht.</b> Er zeigt, was eingetragen wurde. Er ist kein Nachweis, dass ein Gleis frei ist, und stellt keine Weichen.</div>
+<figure><img src="bilder/plan.png"><figcaption>Gleisplan, hier in der Ansicht der Dispo</figcaption></figure>
+<ul class="n"><li><b class="m">1</b>Fahrzeug suchen. Die Treffer zeigen, auf welchem Gleis es steht.</li><li><b class="m">2</b>Fremdes Fahrzeug eintragen oder ein neues anlegen.</li><li><b class="m">3</b>Festlegen, welche Gleise zum Abstellen benutzt werden (Dispo, Admin). Gestrichelte Gleise sind nicht ausgewählt.</li><li><b class="m">4</b>Alle Weichen auf die Grundstellung zurücksetzen (Dispo, Admin).</li><li><b class="m">5</b>Gleis anklicken, um die Fahrzeuge darunter zu sehen. Die Zahl zeigt belegte Meter und Nutzlänge.</li><li><b class="m">6</b>Weiche anklicken, um ihre Lage einzutragen (Dispo, Admin).</li></ul>
+<p>Die Bedeutung der Farben steht unter dem Plan. Der Plan lädt alle 30 Sekunden neu.</p>
+<h3>Fahrzeuge eintragen und umsetzen</h3>
+<ol><li>Fahrzeug suchen oder ein Gleis anklicken und dort die Fahrzeuge antippen. Mehrere sind möglich.</li><li>Es erscheint eine Leiste mit der Auswahl:
+<figure><img src="bilder/plan-auswahl.png"></figure>
+<ul class="n"><li><b class="m">1</b>Zielgleis wählen. Du kannst das Gleis auch direkt im Plan anklicken.</li><li><b class="m">2</b>Links oder rechts anstellen. Am besten vor dem Zielgleis festlegen.</li><li><b class="m">3</b>Fahrzeuge ganz aus dem Plan nehmen.</li></ul></li></ol>
+<p>Ist das Gleis danach zu voll, warnt die App. Eingetragen wird trotzdem.</p>
+<h3>Reihenfolge auf dem Gleis</h3>
+<figure><img src="bilder/plan-gleis.png"><figcaption>Fahrzeuge auf dem gewählten Gleis</figcaption></figure>
+<ul class="n"><li><b class="m">1</b>Fahrzeug antippen, um es auszuwählen. Ein roter Rand zeigt einen offenen Schaden.</li><li><b class="m">2</b>Alle Fahrzeuge des Gleises auswählen.</li><li><b class="m">3</b>Auswahl um einen Platz verschieben, in beide Richtungen.</li><li><b class="m">4</b>Reihung des ganzen Gleises umkehren.</li><li><b class="m">5</b>Bezeichnung und Nutzlänge des Gleises (Dispo, Admin).</li></ul>
+<h3>Fremde Wagen und Loks</h3>
+<figure><img src="bilder/plan-fremd.png" style="max-height:82mm"><figcaption>„+ Fahrzeug“: Freitext und Länge genügen</figcaption></figure>
+<p>Für fremde Fahrzeuge reichen Bezeichnung und Länge. Sie stehen nur im Plan, ohne Schäden, Züge oder Meldezettel. Über <b>Ändern</b> auf der Karte korrigierst du sie. Nimmst du sie vom Gleis, sind sie gelöscht und stehen nur noch im Verlauf.</p>
+<p>Kommt ein Fahrzeug öfter, lege es über die unteren Knöpfe richtig in der Datenbank an. Es ist danach ausgewählt, du klickst nur noch das Gleis an.</p>
+<h3>Vorschläge und abgefahrene Züge</h3>
+<figure><img src="bilder/plan-listen.png"><figcaption>Unter dem Plan</figcaption></figure>
+<ul><li><b>Vermutlich abgefahren:</b> Wird ein Zug abgeschlossen, werden seine Fahrzeuge im Plan grau. Mit <b>Abgefahren</b> verschwinden sie, mit <b>Steht noch</b> bleiben sie.</li><li><b>Aus Meldezetteln:</b> Mit einem Klick auf das vorgeschlagene Gleis übernehmen, mit <b>Auswählen</b> selbst ein Gleis bestimmen oder ausblenden.</li></ul>
+<h3>Weichen (Dispo und Admin)</h3>
+<figure><img src="bilder/plan-weiche.png" style="max-height:48mm"><figcaption>Lage einer Weiche eintragen</figcaption></figure>
+<p>Ein Klick auf eine der oberen Lagen trägt sie sofort ein. Darunter stehen Grundstellung, Bezeichnung und „nicht benutzbar“. Diese drei übernimmst du mit <b>Angaben speichern</b>. Weichen des Fahrdienstleiters sind nicht enthalten.</p>
+<h3>Verlauf</h3>
+<p>Ganz unten lässt sich der Verlauf aufklappen und nach Wagennummer, Gleis, Weiche oder Name durchsuchen.</p>
+<figure><img src="bilder/plan-verlauf.png" style="max-height:40mm"><figcaption>Wer hat wann was geändert</figcaption></figure>
+
+<h2 class="neu">Für Admins</h2>
+<h3>Benutzer verwalten</h3>
+<figure><img src="bilder/benutzer.png" style="max-height:58mm"><figcaption>Menüpunkt „Benutzer“</figcaption></figure>
+<ul><li><b>Neuer Benutzer:</b> unten ausfüllen und <b>Anlegen</b> klicken. Das Passwort braucht mindestens 8 Zeichen.</li><li><b>Ändern:</b> Rolle, Freigabe oder Passwort in der Zeile anpassen und dort <b>Speichern</b> klicken.</li><li><b>Sperren:</b> Häkchen bei „Aktiv“ entfernen. Das eigene Konto lässt sich nicht sperren.</li></ul>
+<h3>Viele Wagen auf einmal: Tabelle und CSV</h3>
+<p>Unter „Wagen“ findest du <b>CSV exportieren</b>, <b>CSV importieren</b> und <b>Tabellenansicht</b>. Import und Tabellenansicht öffnen denselben Editor:</p>
+<figure><img src="bilder/tabelle.png" style="max-height:62mm"><figcaption>Tabellenansicht, geänderte Felder sind gelb</figcaption></figure>
+<ul class="n"><li><b class="m">1</b>Zeilen nach Status filtern, zum Beispiel nur Fehler.</li><li><b class="m">2</b>Ein Feld bei allen angehakten Zeilen auf denselben Wert setzen.</li><li><b class="m">3</b>Die bearbeitete Tabelle als CSV herunterladen.</li><li><b class="m">4</b>Gültige neue und geänderte Zeilen in die Datenbank übernehmen. Erst damit wird gespeichert.</li></ul>
+<p>Der Import löscht keine Wagen und verändert keine Schäden. Lass die Wagennummer in Excel als Text formatiert, sonst gehen Ziffern verloren.</p>
+
+<h2 class="neu">Auf dem Handy</h2>
+<div class="reihe" style="break-inside:avoid"><figure style="flex:0 0 46mm"><img src="bilder/handy.png"><figcaption>Zugseite auf dem Handy</figcaption></figure><div style="flex:1"><p>Die App hat auf dem Handy dieselben Funktionen. Breite Tabellen schiebst du mit dem Finger zur Seite, den Gleisplan ebenso.</p><p>Ohne Internet gehen nur die Oberfläche und die Schadcode-Suche. Züge, Wagen, Abstellplan und PDF brauchen eine Verbindung.</p></div></div>
+
+<h2>Wenn etwas nicht klappt</h2>
+<table><tr><th style="width:36%">Meldung oder Problem</th><th>Was tun?</th></tr>
+<tr><td>„Zu viele Versuche“</td><td>5 Minuten warten, dann erneut anmelden.</td></tr>
+<tr><td>Wagennummer ungültig</td><td>Alle 12 Ziffern mit der Anschrift am Wagen vergleichen, meist ist eine Ziffer vertauscht.</td></tr>
+<tr><td>„Nur der Ersteller darf diesen Zug bearbeiten“</td><td>Zug <b>als Vorlage kopieren</b> und in der Kopie weiterarbeiten oder den Ersteller fragen.</td></tr>
+<tr><td>„Der Zug ist abgeschlossen“</td><td>Der Ersteller oder ein Admin klickt auf <b>Wieder öffnen</b>.</td></tr>
+<tr><td>„Der Plan wurde inzwischen geändert“</td><td>Jemand anderes war schneller. Seite neu laden und noch einmal versuchen.</td></tr>
+<tr><td>„… ist schon in der Datenbank“</td><td>Das Fahrzeug im Abstellplan über die Suche auswählen, nicht als Freitext.</td></tr>
+<tr><td>PDF öffnet sich nicht</td><td>Im Browser Pop-ups für die App erlauben.</td></tr>
+<tr><td>Nach einem Update sieht alles aus wie vorher</td><td>Am PC Strg+F5 drücken, auf dem Handy die App schließen und neu öffnen.</td></tr></table>
+</body></html>

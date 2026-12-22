@@ -3,6 +3,8 @@
 Web-App zum Schreiben von Wagenlisten mit PDF-Export: Wagenliste, Bremszettel, Meldezettel Abstellung, Meldezettel Zugvorbereitung.
 Zentrale Wagen-/Lok-Datenbank (PostgreSQL), Benutzerkonten mit Rollen, Schadcode-Suche (AVV Anlage 9, Stand 1.1.2026).
 
+Bedienungsanleitung mit Bildern: `docs/Bedienungsanleitung.pdf` (neu erzeugen: `docs/anleitung/README.md`).
+
 ## Erstinstallation auf dem Server (empfohlen)
     ./setup.sh            # geführt: Domain, Port, Admin, Backup-Cron, SSH-Schlüssel + GitHub-Secrets
     ./setup.sh --secrets  # GitHub-Actions-Secrets erneut anzeigen

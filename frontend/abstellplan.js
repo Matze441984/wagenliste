@@ -78,8 +78,7 @@ async function planView(app) {
   const svgWeiche = b => {
     const w = W(b.id), pt = (r, n) => `${b.x + PRI[r][0] * n} ${b.y + PRI[r][1] * n}`, off = w.lage == null;
     let h = '';
-    if (!off && b.spitze) { const [an, aus] = [b.schenkel[w.lage].ri, b.schenkel[1 - w.lage].ri]; h = `<path class="luecke" d="M${pt(aus, 5)}L${pt(aus, 15)}"/><path class="lage" d="M${pt(b.spitze, 13)}L${b.x} ${b.y}L${pt(an, 17)}"/>`; }
-    else if (!off) h = `<path class="lage" d="${(w.lage ? [['W', 'NE'], ['SW', 'E']] : [['W', 'E'], ['SW', 'NE']]).map(([x, y]) => `M${pt(x, 17)}L${b.x} ${b.y}L${pt(y, 17)}`).join('')}"/>`;
+    if (!off) { const [an, aus] = [b.schenkel[w.lage].ri, b.schenkel[1 - w.lage].ri]; h = `<path class="luecke" d="M${pt(aus, 5)}L${pt(aus, 15)}"/><path class="lage" d="M${pt(b.spitze, 13)}L${b.x} ${b.y}L${pt(an, 17)}"/>`; }
     else h = `<circle class="offen" cx="${b.x}" cy="${b.y}" r="6"/>`;
     if (w.gesperrt) h += `<path class="zu" d="M${b.x - 8} ${b.y - 8}L${b.x + 8} ${b.y + 8}M${b.x + 8} ${b.y - 8}L${b.x - 8} ${b.y + 8}"/>`;
     const [dx, dy, an] = b.nr;

@@ -31,7 +31,7 @@ Backup: `docker compose exec db pg_dump -U wagenliste wagenliste > backup.sql`
 - Dispo-Ansicht (Rolle Dispo, Admin): Züge je Tag, mehrfach eingeplante Wagen, letzter Wagenstandort laut Meldezettel Abstellung
 - Abstellplan Göppingen (ansehen: alle, ändern: Dispo und Admin): Fahrzeuge auf Gleise setzen, umsetzen, sortieren; Vorschläge aus Meldezetteln
   Abstellung (Betriebsstelle Göppingen/TGO); Fahrzeuge abgeschlossener Züge gelten als „vermutlich abgefahren“, bis die Dispo bestätigt;
-  Gleisauswahl, Bezeichnung, Nutzlänge; Weichenlage, Grundstellung und „nicht benutzbar“; Verlauf. Zeichnung: `backend/gleisplan.py`.
+  Gleisauswahl, Bezeichnung, Nutzlänge; Weichenlage, Grundstellung und „nicht benutzbar“ (nur eigene Weichen, nicht die des Fahrdienstleiters); Verlauf. Zeichnung: `backend/gleisplan.py`.
   Reine Anzeige: stellt keine Weichen und ist kein Nachweis für ein freies Gleis
 - Zugübersicht mit Filter nach Zugnummer, Wagennummer, Datum, Ersteller und Status
 - Zug zusammenstellen, sortieren, als Vorlage kopieren; Summen, Bremshundertstel, fehlende Bremshundertstel

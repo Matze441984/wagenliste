@@ -56,28 +56,17 @@ TEXTE = [
 # Platz der Weichennummer neben den Linien: (dx, dy, Ausrichtung)
 _OBEN, _UNTEN = (0, -13, 'middle'), (0, 24, 'middle')
 NR = {
-    '51': (-4, 20, 'end'), '61': (-10, -6, 'end'), '62': (-10, -8, 'end'), '63': (-10, -6, 'end'), '70': (-6, -8, 'end'), '67': (-10, 12, 'end'),
-    '102': (12, 0, 'start'), '103': (12, 0, 'start'), '109': (12, 10, 'start'), '110': (12, 10, 'start'), 'L2': (-10, 14, 'end'), 'L3': (10, 17, 'start'),
-    'L4': (-10, -6, 'end'), '68': _OBEN, '69': _OBEN, '106': _OBEN, '107': _OBEN, '108': _OBEN,
-    'L1': _OBEN, '52': _UNTEN, '60': _UNTEN, '104': _UNTEN,
+    '102': (12, 0, 'start'), '103': (12, 0, 'start'), '104': _UNTEN, '106': _OBEN, '107': _OBEN, '108': _OBEN, '109': (12, 10, 'start'), '110': (12, 10, 'start'),
+    'L1': _OBEN, 'L2': (-10, 14, 'end'), 'L3': (10, 17, 'start'), 'L4': (-10, -6, 'end'),
 }
 
 def _w(id, x, y, spitze, *schenkel, lage=None):
     return dict(id=id, x=x, y=y, nr=NR[id], spitze=spitze, schenkel=[dict(ri=r, text=t, ziel=z) for r, t, z in schenkel], lage=lage)
 
+# Nur Weichen, die wir selbst stellen. Die Weichen 51 bis 70 und die im Bahnhof stellt der Fahrdienstleiter.
 # id, Ort, Richtung der Weichenspitze, zwei Schenkel (Richtung, Beschriftung, nächste Weiche 'W…' oder Gleis 'G…' Richtung Westen).
 # lage: 0/1 = Schenkel, None = nicht eingetragen. Vorbelegt ist nur der bestätigte Weg Gleis 36 – Prellbock.
 WEICHEN = [
-    _w('51', 590, 410, 'W', ('E', 'Gleis 9', None), ('SE', 'Weiche 52', None)),
-    _w('52', 630, 460, 'E', ('W', 'Gleis 10', None), ('NW', 'Weiche 51 (Gleis 9)', None)),
-    _w('60', 710, 460, 'W', ('E', '35/36', None), ('NE', '30–34', None)),
-    _w('61', 750, 410, 'SW', ('E', '33a/34a/34', None), ('NE', '30–33', None)),
-    _w('62', 790, 360, None, ('E', 'gerade (8–33, 61–63)', None), ('NE', 'Bogen (8–63, 61–33)', None)),
-    _w('63', 830, 310, 'SW', ('E', 'Gleis 32', None), ('NE', '30/31', None)),
-    _w('67', 830, 560, 'NW', ('E', 'Gleis 35', None), ('SE', 'Gleis 36', None)),
-    _w('68', 830, 410, 'W', ('E', '33a/34a', None), ('SE', 'Gleis 34', None)),
-    _w('69', 870, 410, 'W', ('E', 'Gleis 33a', None), ('SE', 'Gleis 34a', None)),
-    _w('70', 900, 260, 'W', ('E', 'Gleis 31', None), ('NE', 'Gleis 30', None)),
     _w('102', 1170, 260, 'SE', ('W', 'Gleis 31', 'G31'), ('NW', 'Gleis 30', 'G30')),
     _w('103', 1210, 310, 'SE', ('W', 'Gleis 32', 'G32'), ('NW', '30/31', 'W102')),
     _w('104', 1250, 360, 'E', ('W', '33–36', 'W108'), ('NW', '30–32', 'W103'), lage=0),

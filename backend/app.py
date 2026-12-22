@@ -223,12 +223,26 @@ def check_wagon(b: Wagon):
 
 WSEL = """SELECT w.*, (SELECT count(*) FROM damages d WHERE d.wagon_id=w.id AND d.status='offen')::int AS offene_schaeden FROM wagons w"""
 
+WSEARCH = ' WHERE nummer LIKE %s OR gattung ILIKE %s'
+
+def wsearch_args(search):
+    return ('%' + (calc.digits(search) or search) + '%', '%' + search + '%')
+
 @app.get('/api/wagons')
-def wagons(search: str = '', u=Depends(user)):
-    s = calc.digits(search) if calc.digits(search) else search
+def wagons(search: str = '', ids: Optional[str] = None, u=Depends(user)):
+    if ids is not None:   # gezielt nach IDs (Zugansicht), ohne Obergrenze
+        try: wanted = [int(x) for x in ids.split(',') if x.strip()]
+        except ValueError: raise HTTPException(400, 'ids ungültig')
+        return q(WSEL + ' WHERE w.id = ANY(%s::bigint[]) ORDER BY nummer', (wanted,))
     if search:
-        return q(WSEL + ' WHERE nummer LIKE %s OR gattung ILIKE %s ORDER BY nummer LIMIT 500', ('%' + s + '%', '%' + search + '%'))
+        return q(WSEL + WSEARCH + ' ORDER BY nummer LIMIT 500', wsearch_args(search))
     return q(WSEL + ' ORDER BY nummer LIMIT 2000')
+
+@app.get('/api/wagons/count')
+def wagons_count(search: str = '', u=Depends(user)):
+    if search:
+        return q('SELECT count(*)::int AS n FROM wagons w' + WSEARCH, wsearch_args(search), one=True)
+    return q('SELECT count(*)::int AS n FROM wagons', one=True)
 
 @app.get('/api/wagons/{wid}')
 def wagon(wid: int, u=Depends(user)):

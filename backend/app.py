@@ -64,6 +64,14 @@ CREATE TABLE IF NOT EXISTS plan_stand(
   id serial PRIMARY KEY, wagon_id int UNIQUE REFERENCES wagons(id) ON DELETE CASCADE, loco_id int UNIQUE REFERENCES locos(id) ON DELETE CASCADE,
   gleis text NOT NULL, pos int NOT NULL, seit timestamptz NOT NULL DEFAULT now(), wer text,
   weg_zug int REFERENCES trains(id) ON DELETE SET NULL, CHECK (num_nonnulls(wagon_id, loco_id) = 1));
+CREATE TABLE IF NOT EXISTS plan_fremd(id serial PRIMARY KEY, text text NOT NULL, laenge numeric NOT NULL, lok boolean NOT NULL DEFAULT false);
+DO $$ BEGIN   -- fremde Fahrzeuge ohne Stammdaten (nur Freitext und Länge)
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='plan_stand' AND column_name='fremd_id') THEN
+    ALTER TABLE plan_stand ADD COLUMN fremd_id int UNIQUE REFERENCES plan_fremd(id) ON DELETE CASCADE;
+    ALTER TABLE plan_stand DROP CONSTRAINT IF EXISTS plan_stand_check;
+    ALTER TABLE plan_stand ADD CONSTRAINT plan_stand_ein_fzg CHECK (num_nonnulls(wagon_id, loco_id, fremd_id) = 1);
+  END IF;
+END $$;
 CREATE TABLE IF NOT EXISTS plan_gleise(id text PRIMARY KEY, name text NOT NULL, laenge numeric, aktiv boolean NOT NULL);
 CREATE TABLE IF NOT EXISTS plan_weichen(id text PRIMARY KEY, name text NOT NULL, lage int, grund int, gesperrt boolean NOT NULL DEFAULT false);
 CREATE TABLE IF NOT EXISTS plan_erledigt(fzg text PRIMARY KEY, meldung text NOT NULL);
@@ -313,7 +321,7 @@ def wagon(wid: int, u=Depends(user)):
     return w
 
 @app.post('/api/wagons')
-def wagon_new(b: Wagon, u=Depends(writer)):
+def wagon_new(b: Wagon, u=Depends(user)):
     check_wagon(b); b.nummer = clean_num(b.nummer)
     vals = [getattr(b, c) for c in WCOLS]
     try:
@@ -487,7 +495,7 @@ def locos(u=Depends(user)):
     return q('SELECT * FROM locos ORDER BY nummer')
 
 @app.post('/api/locos')
-def loco_new(b: Loco, u=Depends(writer)):
+def loco_new(b: Loco, u=Depends(user)):
     n = loco_num(b.nummer); loco_hb(b)
     try:
         return q('INSERT INTO locos(nummer,gewicht,achsen,laenge,bw,hb_kn,hb_boden,hb_art,bemerkung,name,updated_by) VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id',
@@ -762,10 +770,12 @@ def standorte(wagen: str = '', ort: str = '', u=Depends(dispo)):
 # ---------- Abstellplan Göppingen (ansehen: alle, Fahrzeuge: Dispo/Wagenmeister/Admin, Gleise und Weichen: Dispo/Admin) ----------
 GOE = "(COALESCE({0},'') ~* 'g(ö|Ö|oe)ppingen' OR COALESCE({0},'') ~* '^\\s*TGO\\s*$')"   # Betriebsstelle im Meldezettel
 HEUTE = "to_char(now() AT TIME ZONE 'Europe/Berlin','YYYY-MM-DD')"
-PSEL = """SELECT p.gleis,p.pos,p.seit,p.wer,p.weg_zug, CASE WHEN p.wagon_id IS NOT NULL THEN 'w'||p.wagon_id ELSE 'l'||p.loco_id END AS key,
-  COALESCE(w.nummer,l.nummer) AS nummer, CASE WHEN l.id IS NOT NULL THEN COALESCE(NULLIF(l.name,''),'Lok') ELSE w.gattung END AS gattung,
-  COALESCE(w.laenge,l.laenge) AS laenge, l.id IS NOT NULL AS lok
-  FROM plan_stand p LEFT JOIN wagons w ON w.id=p.wagon_id LEFT JOIN locos l ON l.id=p.loco_id"""
+PSEL = """SELECT p.gleis,p.pos,p.seit,p.wer,p.weg_zug, COALESCE('w'||p.wagon_id,'l'||p.loco_id,'f'||p.fremd_id) AS key,
+  COALESCE(w.nummer,l.nummer,x.text) AS nummer,
+  CASE WHEN l.id IS NOT NULL THEN COALESCE(NULLIF(l.name,''),'Lok') WHEN x.id IS NOT NULL THEN CASE WHEN x.lok THEN 'fremde Lok' ELSE 'fremder Wagen' END ELSE w.gattung END AS gattung,
+  COALESCE(w.laenge,l.laenge,x.laenge) AS laenge, (l.id IS NOT NULL OR COALESCE(x.lok,false)) AS lok, x.id IS NOT NULL AS fremd
+  FROM plan_stand p LEFT JOIN wagons w ON w.id=p.wagon_id LEFT JOIN locos l ON l.id=p.loco_id LEFT JOIN plan_fremd x ON x.id=p.fremd_id"""
+SPALTE = dict(w='wagon_id', l='loco_id', f='fremd_id')   # Schlüssel w12 / l3 / f4 -> Spalte in plan_stand
 
 def plan_gleise(run):
     e = {r['id']: r for r in run('SELECT * FROM plan_gleise')}
@@ -824,7 +834,7 @@ def abstellplan(u=Depends(user)):
     def zug(r):   # fremde Züge nur mit Leserecht benennen
         return dict(id=r['id'], titel=r['titel']) if sees_all(u) or r['created_by_id'] == u['id'] else dict(id=None, titel='in einem Zug')
     for f in fz:
-        f['schaeden'] = 0 if f['lok'] else sch.get(int(f['key'][1:]), 0)
+        f['schaeden'] = sch.get(int(f['key'][1:]), 0) if f['key'][0] == 'w' else 0
         w = weg.get(f.pop('weg_zug'))
         f['weg'] = zug(w) if w and w['faellig'] else None
         f['eingeplant'] = zug(w) if w and not w['faellig'] else zug(plan[f['key']]) if f['key'] in plan else None
@@ -860,7 +870,7 @@ class WeichePatch(BaseModel):
 
 def fz_keys(b):
     ks = list(dict.fromkeys(b.fahrzeuge))
-    if not ks or len(ks) > 500 or any(not re.fullmatch(r'[wl][0-9]{1,9}', k) for k in ks): raise HTTPException(400, 'Fahrzeuge ungültig')
+    if not ks or len(ks) > 500 or any(not re.fullmatch(r'[wlf][0-9]{1,9}', k) for k in ks): raise HTTPException(400, 'Fahrzeuge ungültig')
     return ks
 
 def plan_sperre(c):
@@ -870,7 +880,7 @@ def plan_sperre(c):
 def plan_log(c, u, was, text):
     c.execute('INSERT INTO plan_log(was,text,wer) VALUES(%s,%s,%s)', (was, text, u['name']))
 
-def nummern(fs): return ', '.join(calc.fmt_n(f['nummer']) for f in fs)
+def nummern(fs): return ', '.join(f['nummer'] if f['key'][0] == 'f' else calc.fmt_n(f['nummer']) for f in fs)
 
 def plan_lage(run, ks):
     da = {f['key']: f for f in run(PSEL)}
@@ -882,7 +892,7 @@ def melden_erledigt(c, run, ks):
         if m['key'] in ks: c.execute('INSERT INTO plan_erledigt VALUES(%s,%s) ON CONFLICT(fzg) DO UPDATE SET meldung=excluded.meldung', (m['key'], m['meldung']))
 
 def plan_weg(c, ks):
-    c.execute('DELETE FROM plan_stand WHERE wagon_id=ANY(%s) OR loco_id=ANY(%s)', ([int(k[1:]) for k in ks if k[0] == 'w'], [int(k[1:]) for k in ks if k[0] == 'l']))
+    for a, sp in SPALTE.items(): c.execute(f'DELETE FROM plan_stand WHERE {sp}=ANY(%s)', ([int(k[1:]) for k in ks if k[0] == a],))
 
 def plan_abfahrt(c, t):
     """Beim Abschließen eines Zuges: seine Fahrzeuge im Plan als vermutlich abgefahren markieren (nicht, wenn er in Göppingen abgestellt wurde
@@ -896,25 +906,60 @@ def plan_abfahrt(c, t):
 
 @app.post('/api/abstellplan/setzen')
 def plan_setzen(b: Setzen, u=Depends(abstellen)):
+    with pool.connection() as c: einstellen(c, plan_sperre(c), u, b)
+    return {}
+
+def einstellen(c, run, u, b):
     ks = fz_keys(b)
     if b.ende not in ('links', 'rechts'): raise HTTPException(400, 'Ende ungültig')
+    g = next((g for g in plan_gleise(run) if g['id'] == b.gleis), None)
+    if not g: raise HTTPException(404, 'Gleis unbekannt')
+    if not g['aktiv']: raise HTTPException(400, f"Gleis {g['name']} ist nicht zum Abstellen ausgewählt")
+    ids = lambda a: [int(k[1:]) for k in ks if k[0] == a]
+    fs = {r['key']: r for r in run("SELECT 'w'||id AS key,nummer FROM wagons WHERE id=ANY(%s) UNION ALL SELECT 'l'||id,nummer FROM locos WHERE id=ANY(%s) UNION ALL SELECT 'f'||id,text FROM plan_fremd WHERE id=ANY(%s)", (ids('w'), ids('l'), ids('f')))}
+    if len(fs) != len(ks): raise HTTPException(404, 'Fahrzeug nicht gefunden')
+    namen = {x['id']: x['name'] for x in plan_gleise(run)}; alt = {f['key']: namen.get(f['gleis'], f['gleis']) for f in run(PSEL)}
+    plan_weg(c, ks)
+    r = run('SELECT COALESCE(min(pos),0) AS a, COALESCE(max(pos),0) AS b FROM plan_stand WHERE gleis=%s', (b.gleis,))[0]
+    start = r['a'] - len(ks) if b.ende == 'links' else r['b'] + 1
+    for i, k in enumerate(ks):
+        c.execute(f"INSERT INTO plan_stand({SPALTE[k[0]]},gleis,pos,wer) VALUES(%s,%s,%s,%s)", (int(k[1:]), b.gleis, start + i, u['name']))
+    gruppen = {}
+    for k in ks: gruppen.setdefault(alt.get(k), []).append(fs[k])
+    for von, liste in gruppen.items(): plan_log(c, u, 'Fahrzeug', f"{nummern(liste)}: " + (f"Gleis {von} ans {'linke' if b.ende == 'links' else 'rechte'} Ende" if von == g['name'] else f"{'Gleis ' + von if von else 'neu'} → Gleis {g['name']}"))
+    melden_erledigt(c, run, set(ks))
+
+class Fremd(BaseModel):
+    text: str; laenge: float; lok: bool = False
+
+class FremdNeu(Fremd):
+    gleis: str; ende: str = 'rechts'
+
+def fremd_pruefen(b, run):
+    t = ' '.join(b.text.split()); d = calc.digits(t)
+    if not t or len(t) > 60: raise HTTPException(400, 'Bezeichnung: 1 bis 60 Zeichen')
+    if not 0 < b.laenge <= 1000: raise HTTPException(400, 'Länge ungültig (bis 1000 m)')
+    if len(d) == 12 and run('SELECT 1 FROM wagons WHERE nummer=%s UNION ALL SELECT 1 FROM locos WHERE nummer=%s', (d, d)):   # sonst fehlen Schäden und Züge
+        raise HTTPException(409, f'{calc.fmt_n(d)} ist schon in der Datenbank – bitte über die Suche auswählen')
+    return t
+
+@app.post('/api/abstellplan/fremd')
+def plan_fremd_neu(b: FremdNeu, u=Depends(abstellen)):
+    """Fremdes Fahrzeug nur mit Freitext und Länge; wird mit dem Herausnehmen aus dem Plan gelöscht."""
     with pool.connection() as c:
-        run = plan_sperre(c); g = next((g for g in plan_gleise(run) if g['id'] == b.gleis), None)
-        if not g: raise HTTPException(404, 'Gleis unbekannt')
-        if not g['aktiv']: raise HTTPException(400, f"Gleis {g['name']} ist nicht zum Abstellen ausgewählt")
-        ids = lambda a: [int(k[1:]) for k in ks if k[0] == a]
-        fs = {r['key']: r for r in run("SELECT 'w'||id AS key,nummer FROM wagons WHERE id=ANY(%s) UNION ALL SELECT 'l'||id,nummer FROM locos WHERE id=ANY(%s)", (ids('w'), ids('l')))}
-        if len(fs) != len(ks): raise HTTPException(404, 'Fahrzeug nicht gefunden')
-        namen = {x['id']: x['name'] for x in plan_gleise(run)}; alt = {f['key']: namen.get(f['gleis'], f['gleis']) for f in run(PSEL)}
-        plan_weg(c, ks)
-        r = run('SELECT COALESCE(min(pos),0) AS a, COALESCE(max(pos),0) AS b FROM plan_stand WHERE gleis=%s', (b.gleis,))[0]
-        start = r['a'] - len(ks) if b.ende == 'links' else r['b'] + 1
-        for i, k in enumerate(ks):
-            c.execute(f"INSERT INTO plan_stand({'wagon_id' if k[0] == 'w' else 'loco_id'},gleis,pos,wer) VALUES(%s,%s,%s,%s)", (int(k[1:]), b.gleis, start + i, u['name']))
-        gruppen = {}
-        for k in ks: gruppen.setdefault(alt.get(k), []).append(fs[k])
-        for von, liste in gruppen.items(): plan_log(c, u, 'Fahrzeug', f"{nummern(liste)}: " + (f"Gleis {von} ans {'linke' if b.ende == 'links' else 'rechte'} Ende" if von == g['name'] else f"{'Gleis ' + von if von else 'neu'} → Gleis {g['name']}"))
-        melden_erledigt(c, run, set(ks))
+        run = plan_sperre(c); t = fremd_pruefen(b, run)
+        i = run('INSERT INTO plan_fremd(text,laenge,lok) VALUES(%s,%s,%s) RETURNING id', (t, b.laenge, b.lok))[0]['id']
+        einstellen(c, run, u, Setzen(fahrzeuge=[f'f{i}'], gleis=b.gleis, ende=b.ende))
+    return dict(key=f'f{i}')
+
+@app.put('/api/abstellplan/fremd/{fid}')
+def plan_fremd_put(fid: int, b: Fremd, u=Depends(abstellen)):
+    with pool.connection() as c:
+        run = plan_sperre(c); alt = run('SELECT * FROM plan_fremd WHERE id=%s', (fid,))
+        if not alt: raise HTTPException(409, 'Der Plan wurde inzwischen geändert – bitte neu laden')
+        t = fremd_pruefen(b, run); c.execute('UPDATE plan_fremd SET text=%s,laenge=%s,lok=%s WHERE id=%s', (t, b.laenge, b.lok, fid))
+        m = lambda x, l: f'{x} ({float(l):g} m)'.replace('.', ',')
+        plan_log(c, u, 'Fahrzeug', f"{m(alt[0]['text'], alt[0]['laenge'])} geändert in {m(t, b.laenge)}")
     return {}
 
 @app.post('/api/abstellplan/reihenfolge')
@@ -923,7 +968,7 @@ def plan_reihe(b: Reihe, u=Depends(abstellen)):
     with pool.connection() as c:
         run = plan_sperre(c); da = {f['key']: f for f in run(PSEL + ' WHERE p.gleis=%s', (b.gleis,))}
         if set(da) != set(ks): raise HTTPException(409, 'Das Gleis wurde inzwischen geändert – bitte neu laden')
-        for i, k in enumerate(ks): c.execute(f"UPDATE plan_stand SET pos=%s WHERE {'wagon_id' if k[0] == 'w' else 'loco_id'}=%s", (i, int(k[1:])))
+        for i, k in enumerate(ks): c.execute(f"UPDATE plan_stand SET pos=%s WHERE {SPALTE[k[0]]}=%s", (i, int(k[1:])))
         plan_log(c, u, 'Fahrzeug', f"Reihenfolge Gleis {next((g['name'] for g in plan_gleise(run) if g['id'] == b.gleis), b.gleis)}: {nummern([da[k] for k in ks])}")
     return {}
 
@@ -932,7 +977,7 @@ def plan_entfernen(b: Entfernen, u=Depends(abstellen)):
     ks = fz_keys(b)
     with pool.connection() as c:
         run = plan_sperre(c); fs = plan_lage(run, ks); namen = {g['id']: g['name'] for g in plan_gleise(run)}
-        plan_weg(c, ks); melden_erledigt(c, run, set(ks))
+        plan_weg(c, ks); c.execute('DELETE FROM plan_fremd WHERE id=ANY(%s)', ([int(k[1:]) for k in ks if k[0] == 'f'],)); melden_erledigt(c, run, set(ks))
         for g in dict.fromkeys(f['gleis'] for f in fs):
             plan_log(c, u, 'Fahrzeug', f"{nummern([f for f in fs if f['gleis'] == g])}: Gleis {namen.get(g, g)} → {'abgefahren' if b.abgefahren else 'aus dem Plan genommen'}")
     return {}
@@ -942,7 +987,7 @@ def plan_steht(b: Fahrzeuge, u=Depends(abstellen)):
     ks = fz_keys(b)
     with pool.connection() as c:
         run = plan_sperre(c); fs = plan_lage(run, ks)
-        for k in ks: c.execute(f"UPDATE plan_stand SET weg_zug=NULL WHERE {'wagon_id' if k[0] == 'w' else 'loco_id'}=%s", (int(k[1:]),))
+        for k in ks: c.execute(f"UPDATE plan_stand SET weg_zug=NULL WHERE {SPALTE[k[0]]}=%s", (int(k[1:]),))
         plan_log(c, u, 'Fahrzeug', f'{nummern(fs)}: steht noch (nicht abgefahren)')
     return {}
 

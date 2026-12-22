@@ -92,7 +92,7 @@ async function usersView(app) {
 // ================= Wagen =================
 const BREMS = { fest: 'fest', lastwechsel: 'Lastwechsel', automatisch: 'automatisch' };
 async function wagonsView(app) {
-  app.innerHTML = layout('wagen', `<h1>Wagen</h1><div class="row" style="margin-bottom:10px"><input id="q" placeholder="Nummer oder Gattung suchen" style="max-width:320px">${darfSchreiben() ? '<button id="new">+ Neuer Wagen</button>' : ''}${ME.role === 'admin' ? '<a class="btn sec" href="/api/admin/wagons.csv" download="wagen.csv">CSV exportieren</a><button class="sec" id="imp">CSV importieren</button><button class="sec" id="tabv">Tabellenansicht</button><input type="file" id="impf" accept=".csv,text/csv,text/plain" hidden>' : ''}</div><div class="card tablew" id="lst"></div>`);
+  app.innerHTML = layout('wagen', `<h1>Wagen</h1><div class="row" style="margin-bottom:10px"><input id="q" placeholder="Nummer oder Gattung suchen" style="max-width:320px"><button id="new">+ Neuer Wagen</button>${ME.role === 'admin' ? '<a class="btn sec" href="/api/admin/wagons.csv" download="wagen.csv">CSV exportieren</a><button class="sec" id="imp">CSV importieren</button><button class="sec" id="tabv">Tabellenansicht</button><input type="file" id="impf" accept=".csv,text/csv,text/plain" hidden>' : ''}</div><div class="card tablew" id="lst"></div>`);
   const load = () => run(async () => {
     const s = encodeURIComponent($('#q').value), ws = await api('/wagons?search=' + s);
     const total = ws.length >= 500 ? (await api('/wagons/count?search=' + s)).n : ws.length; // Server begrenzt: 500 bei Suche, sonst 2000
@@ -101,7 +101,7 @@ async function wagonsView(app) {
     $$('#lst tr.click').forEach(tr => tr.onclick = () => wagonDialog(+tr.dataset.id, load));
   });
   let t; $('#q').oninput = () => { clearTimeout(t); t = setTimeout(load, 250); };
-  if ($('#new')) $('#new').onclick = () => wagonDialog(null, load);
+  $('#new').onclick = () => wagonDialog(null, load);
   if ($('#imp')) {
     $('#imp').onclick = () => $('#impf').click();
     $('#tabv').onclick = () => run(() => openTable('db'));
@@ -115,7 +115,7 @@ async function wagonsView(app) {
   load();
 }
 
-// Dispo: Dialog nur zur Ansicht
+// Dispo: darf neu anlegen, vorhandene Wagen und Loks nur ansehen
 function nurLesen(el) {
   if (darfSchreiben()) return;
   $$('input,select', el).forEach(i => i.disabled = true);
@@ -126,7 +126,7 @@ const lokAsWagon = l => l && ({ id: l.id, nummer: l.nummer, gattung: 'Lok', achs
 const hbArt = w => (w ? (w.hb_art ?? (w.hb_boden ? 'boden' : (w.hb_kn ? 'buehne' : ''))) : '');
 const wv = (w, k, d = '') => (w && w[k] != null ? w[k] : d);
 // useExisting(w): Aktion, wenn die eingegebene Nummer schon erfasst ist (Zugansicht); ohne Angabe wird der vorhandene Wagen geöffnet
-async function wagonDialog(id, done, startNr, useExisting) {
+async function wagonDialog(id, done, startNr, useExisting, useText) {
   const w = id ? await api('/wagons/' + id).catch(e => { toast(e.message, true); }) : null;
   if (id && !w) return;
   const dm = id ? await api(`/wagons/${id}/damages`) : [];
@@ -159,14 +159,14 @@ async function wagonDialog(id, done, startNr, useExisting) {
     if (!checkOk(n) || (w && n === w.nummer)) return;
     let x; try { x = (await api('/wagons?search=' + n)).find(y => y.nummer === n); } catch { return; } // offline: beim Speichern prüft der Server
     if (!x || !el.isConnected || digits(inp.value) !== n) return;
-    box.innerHTML = `<div class="warn">Wagen ist schon erfasst${id ? ' (anderer Wagen).' : `.<br><button class="sm" id="dupb" style="margin-top:6px">${useExisting ? 'Vorhandenen Wagen in den Zug übernehmen' : 'Vorhandenen Wagen öffnen'}</button>`}</div>`;
+    box.innerHTML = `<div class="warn">Wagen ist schon erfasst${id ? ' (anderer Wagen).' : `.<br><button class="sm" id="dupb" style="margin-top:6px">${useExisting ? useText || 'Vorhandenen Wagen in den Zug übernehmen' : 'Vorhandenen Wagen öffnen'}</button>`}</div>`;
     if (!id) $('#dupb', el).onclick = () => run(async () => { if (useExisting) { closeModal(); await useExisting(x); } else await wagonDialog(x.id, done); });
   };
   $('#f_bremsart').onchange = upd; $('#f_hb_art').onchange = upd; $('#f_nummer').oninput = () => { upd(); dupCheck(); }; upd(); dupCheck();
   const drawDm = () => { $('#dm').innerHTML = dm.length ? dm.map(d => `<div class="res" data-id="${d.id}"><span class="badge ${d.status === 'offen' ? 'red' : 'ok'}">${d.status}</span> ${d.code ? `<b>${esc(d.code)}</b> ` : ''}${esc(d.text)}<div class="muted">erfasst ${esc(d.created_by)} · ${new Date(d.created_at).toLocaleString('de-DE')}${d.fixed_by ? ` · behoben ${esc(d.fixed_by)} · ${new Date(d.fixed_at).toLocaleString('de-DE')}` : ''}</div><button class="sm sec tg">${d.status === 'offen' ? 'Als behoben markieren' : 'Wieder öffnen'}</button></div>`).join('') : '<p class="muted">Keine Schäden notiert.</p>'; $$('#dm .tg').forEach(b => b.onclick = () => { const d = dm.find(x => x.id == b.closest('.res').dataset.id); run(async () => { await api('/damages/' + d.id, { method: 'PUT', body: { status: d.status === 'offen' ? 'behoben' : 'offen' } }); dm.splice(0, dm.length, ...await api(`/wagons/${id}/damages`)); drawDm(); }); }); };
   if (id) { drawDm(); $('#da').onclick = () => run(async () => { await api(`/wagons/${id}/damages`, { method: 'POST', body: { text: $('#dt').value, code: $('#dc').value || null } }); dm.splice(0, dm.length, ...await api(`/wagons/${id}/damages`)); $('#dt').value = $('#dc').value = ''; drawDm(); }); }
   $('#cl').onclick = () => { closeModal(); done && done(); };
-  nurLesen(el);
+  if (id) nurLesen(el);
   if ($('#rm')) $('#rm').onclick = () => { if (confirm('Wagen wirklich löschen (inkl. Schäden)?')) run(async () => { await api('/wagons/' + id, { method: 'DELETE' }); closeModal(); done && done(); }); };
   if ($('#sv')) $('#sv').onclick = () => run(async () => {
     const g = k => $('#f_' + k).value;
@@ -180,11 +180,11 @@ async function wagonDialog(id, done, startNr, useExisting) {
 // ================= Loks =================
 async function locosView(app) {
   const ls = await api('/locos');
-  app.innerHTML = layout('loks', `<h1>Loks</h1>${darfSchreiben() ? '<p><button id="new">+ Neue Lok</button></p>' : ''}<div class="card tablew">${ls.length ? `<table><tr><th>Nummer</th><th>Name</th><th class="num">Gewicht t</th><th class="num">Achsen</th><th class="num">Länge m</th><th>Bremsgewichte</th><th>Sicherung</th></tr>${ls.map(l => `<tr class="click" data-id="${l.id}"><td>${fmtN(l.nummer)}</td><td>${esc(l.name || '')}</td><td class="num">${fmtDe(l.gewicht)}</td><td class="num">${l.achsen ?? ''}</td><td class="num">${fmtDe(l.laenge)}</td><td>${Object.entries(l.bw || {}).map(([k, v]) => `${esc(k)}: ${v} t`).join(' · ')}</td><td>${(l.hb_art ?? (l.hb_kn ? 'hand' : '')) === 'hand' ? 'H ' + (l.hb_kn ? fmtDe(l.hb_kn) + ' kN' : '') : (l.hb_art === 'feststell' ? 'Feststellbremse' : '')}</td></tr>`).join('')}</table>` : '<p class="muted">Noch keine Lok angelegt.</p>'}</div>`);
+  app.innerHTML = layout('loks', `<h1>Loks</h1><p><button id="new">+ Neue Lok</button></p><div class="card tablew">${ls.length ? `<table><tr><th>Nummer</th><th>Name</th><th class="num">Gewicht t</th><th class="num">Achsen</th><th class="num">Länge m</th><th>Bremsgewichte</th><th>Sicherung</th></tr>${ls.map(l => `<tr class="click" data-id="${l.id}"><td>${fmtN(l.nummer)}</td><td>${esc(l.name || '')}</td><td class="num">${fmtDe(l.gewicht)}</td><td class="num">${l.achsen ?? ''}</td><td class="num">${fmtDe(l.laenge)}</td><td>${Object.entries(l.bw || {}).map(([k, v]) => `${esc(k)}: ${v} t`).join(' · ')}</td><td>${(l.hb_art ?? (l.hb_kn ? 'hand' : '')) === 'hand' ? 'H ' + (l.hb_kn ? fmtDe(l.hb_kn) + ' kN' : '') : (l.hb_art === 'feststell' ? 'Feststellbremse' : '')}</td></tr>`).join('')}</table>` : '<p class="muted">Noch keine Lok angelegt.</p>'}</div>`);
   $$('tr.click').forEach(tr => tr.onclick = () => locoDialog(ls.find(l => l.id == tr.dataset.id)));
-  if ($('#new')) $('#new').onclick = () => locoDialog(null);
+  $('#new').onclick = () => locoDialog(null);
 }
-function locoDialog(l) {
+function locoDialog(l, done) { // done(id): statt die Seite neu zu zeichnen
   const bw = (l && l.bw) || {};
   const stellungen = ['G', 'P', 'R', 'P+Mg', 'R+Mg'];
   const el = modal(`<h2>${l ? 'Lok ' + (l.name ? esc(l.name) + ' · ' : '') + fmtN(l.nummer) : 'Neue Lok'}</h2><div class="grid">
@@ -201,14 +201,14 @@ function locoDialog(l) {
   const upd = () => { const n = digits($('#n').value); $('#chk').innerHTML = n.length === 12 ? (checkOk(n) ? '<span class="ok">✓ Prüfziffer stimmt</span>' : '<span class="err">✗ Prüfziffer stimmt nicht</span>') : (n ? `<span class="muted">${n.length}/12 Ziffern</span>` : ''); };
   $('#n').oninput = upd; upd();
   const hbu = () => { $('#hk').hidden = $('#hba').value !== 'hand'; }; $('#hba').onchange = hbu; hbu();
-  $('#cl').onclick = closeModal; nurLesen(el);
+  $('#cl').onclick = closeModal; if (l) nurLesen(el);
   if ($('#rm')) $('#rm').onclick = () => { if (confirm('Lok löschen?')) run(async () => { await api('/locos/' + l.id, { method: 'DELETE' }); render(); }); };
   if ($('#sv')) $('#sv').onclick = () => run(async () => {
     const bwv = {}; $$('.bw', el).forEach(i => { const v = num(i.value); if (v != null) bwv[i.dataset.s] = v; });
     const b = { nummer: $('#n').value, gewicht: num($('#g').value), achsen: $('#a').value ? parseInt($('#a').value) : null, laenge: num($('#l').value), bw: bwv, hb_art: $('#hba').value, hb_kn: $('#hba').value === 'hand' ? num($('#h').value) : null, bemerkung: $('#b').value, name: $('#nm').value.trim() };
     if (b.gewicht == null) throw new Error('Gewicht fehlt');
-    l ? await api('/locos/' + l.id, { method: 'PUT', body: b }) : await api('/locos', { method: 'POST', body: b });
-    toast('Gespeichert'); render();
+    const r = l ? await api('/locos/' + l.id, { method: 'PUT', body: b }) : await api('/locos', { method: 'POST', body: b });
+    toast('Gespeichert'); if (done) { closeModal(); done(l ? l.id : r.id); } else render();
   });
 }
 

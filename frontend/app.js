@@ -6,7 +6,7 @@ const num = v => { if (v === '' || v == null) return null; const n = parseFloat(
 const fmtDe = (x, d = 1) => x == null ? '' : Number(x).toFixed(d).replace('.', ',');
 let ME = null, CAT = null;
 const ROLLEN = { user: 'Benutzer', wagenmeister: 'Wagenmeister', dispo: 'Dispo (nur lesen)', admin: 'Admin' };
-const darfSchreiben = () => ME.role !== 'dispo', istWM = () => ME.role === 'admin' || ME.role === 'wagenmeister', siehtAlle = () => ME.role === 'admin' || ME.role === 'dispo' || ME.alle_listen;
+const darfSchreiben = () => ME.role !== 'dispo', istWM = () => ME.role === 'admin' || ME.role === 'wagenmeister', istDispo = () => ME.role === 'admin' || ME.role === 'dispo', siehtAlle = () => ME.role === 'admin' || ME.role === 'dispo' || ME.alle_listen;
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 
@@ -41,13 +41,13 @@ function modal(html, wide) { const m = $('#modal'); m.innerHTML = `<div class="d
 function closeModal() { const m = $('#modal'); m.hidden = true; m.innerHTML = ''; }
 
 // ---- Router ----
-const route = () => (location.hash.slice(1) || '/zuege').split('?')[0].split('/').filter(Boolean);
+const route = () => (location.hash.slice(1) || '/start').split('?')[0].split('/').filter(Boolean);
 window.addEventListener('hashchange', render);
 async function boot() { try { ME = await api('/me'); } catch { ME = null; } render(); }
 
 function layout(active, body) {
   const t = (k, l) => `<a href="#/${k}" class="${active === k ? 'on' : ''}">${l}</a>`;
-  return `<header class="top"><b>🚂 Wagenliste</b>${t('zuege', 'Züge')}${t('wagen', 'Wagen')}${t('loks', 'Loks')}${istWM() ? t('schaeden', 'Schäden') : ''}${t('schaden', 'Schadcodes')}${ME.role === 'admin' ? t('benutzer', 'Benutzer') : ''}<span class="sp"></span>${t('konto', esc(ME.name))}</header><main>${body}</main>`;
+  return `<header class="top"><b>🚂 Wagenliste</b>${t('start', 'Start')}${t('zuege', 'Züge')}${istDispo() ? t('dispo', 'Dispo') : ''}${t('wagen', 'Wagen')}${t('loks', 'Loks')}${istWM() ? t('schaeden', 'Schäden') : ''}${t('schaden', 'Schadcodes')}${ME.role === 'admin' ? t('benutzer', 'Benutzer') : ''}<span class="sp"></span>${t('konto', esc(ME.name))}</header><main>${body}</main>`;
 }
 
 function render() {
@@ -56,14 +56,14 @@ function render() {
   if (!ME) return loginView(app);
   const [a, id] = route();
   if (a === 'zug' && id) return trainView(app, +id);
-  const views = { zuege: trainsView, wagen: wagonsView, loks: locosView, schaden: damageSearchView, schaeden: damagesView, benutzer: usersView, konto: accountView, tabelle: tabelleView };
-  (views[a] || trainsView)(app);
+  const views = { start: startView, dispo: dispoView, zuege: trainsView, wagen: wagonsView, loks: locosView, schaden: damageSearchView, schaeden: damagesView, benutzer: usersView, konto: accountView, tabelle: tabelleView };
+  (views[a] || startView)(app);
 }
 
 // ================= Login =================
 function loginView(app) {
   app.innerHTML = `<form class="card login" id="lf"><h1>Anmelden</h1><label>Benutzername</label><input name="u" autocomplete="username" autocapitalize="off" required><label style="margin-top:8px">Passwort</label><input name="p" type="password" autocomplete="current-password" required><p><button>Anmelden</button></p></form>`;
-  $('#lf').onsubmit = e => { e.preventDefault(); run(async () => { ME = await api('/login', { method: 'POST', body: { username: e.target.u.value, password: e.target.p.value } }); location.hash = '#/zuege'; render(); }); };
+  $('#lf').onsubmit = e => { e.preventDefault(); run(async () => { ME = await api('/login', { method: 'POST', body: { username: e.target.u.value, password: e.target.p.value } }); location.hash = '#/start'; render(); }); };
 }
 
 // ================= Konto =================
@@ -275,14 +275,61 @@ async function trainsView(app) {
     const my = ++seq, r = await api('/trains?' + new URLSearchParams(Object.entries(TF).filter(([, v]) => v)));
     if (my !== seq || !$('#fx')) return;
     const es = $('[data-f=ersteller]'); if (es) { es.innerHTML = '<option value="">alle</option>' + r.ersteller.map(e => `<option value="${e.id}">${esc(e.name)}${e.id === ME.id ? ' (ich)' : ''}</option>`).join(''); es.value = TF.ersteller; }
-    $('#lst').innerHTML = (r.total > r.rows.length ? `<div class="warn">${r.rows.length} von ${r.total} Zügen angezeigt, bitte Filter benutzen.</div>` : '') + (r.rows.length ? `<table><tr><th>Zug</th><th>Datum</th><th>Status</th><th>Ersteller</th><th class="num">Wagen</th><th>Zuletzt geändert</th><th></th></tr>${r.rows.map(t => `<tr data-id="${t.id}"><td><a href="#/zug/${t.id}">${esc(t.titel)}</a></td><td>${esc((t.datum || '').split('-').reverse().join('.'))}</td><td>${stBadge(t.status)}</td><td>${esc(t.ersteller || 'unbekannt')}</td><td class="num">${t.n}</td><td>${esc(t.updated_by)} · ${new Date(t.updated_at).toLocaleString('de-DE')}</td><td>${darfSchreiben() ? '<button class="sm sec cp">Als Vorlage kopieren</button> ' : ''}${t.darf_bearbeiten && t.status === 'offen' ? '<button class="sm red dl">Löschen</button>' : ''}</td></tr>`).join('')}</table>` : `<p class="muted">${Object.values(TF).some(Boolean) ? 'Keine Züge zu diesem Filter gefunden.' : 'Noch kein Zug angelegt.'}</p>`);
+    $('#lst').innerHTML = (r.total > r.rows.length ? `<div class="warn">${r.rows.length} von ${r.total} Zügen angezeigt, bitte Filter benutzen.</div>` : '') + (r.rows.length ? `<table><tr><th>Zug</th><th>Datum</th><th>Status</th><th>Ersteller</th><th class="num">Wagen</th><th>Zuletzt geändert</th><th></th></tr>${r.rows.map(t => `<tr data-id="${t.id}"><td><a href="#/zug/${t.id}">${esc(t.titel)}</a></td><td>${esc(deTag(t.datum))}</td><td>${stBadge(t.status)}</td><td>${esc(t.ersteller || 'unbekannt')}</td><td class="num">${t.n}</td><td>${esc(t.updated_by)} · ${new Date(t.updated_at).toLocaleString('de-DE')}</td><td>${darfSchreiben() ? '<button class="sm sec cp">Als Vorlage kopieren</button> ' : ''}${t.darf_bearbeiten && t.status === 'offen' ? '<button class="sm red dl">Löschen</button>' : ''}</td></tr>`).join('')}</table>` : `<p class="muted">${Object.values(TF).some(Boolean) ? 'Keine Züge zu diesem Filter gefunden.' : 'Noch kein Zug angelegt.'}</p>`);
     $$('.cp').forEach(b => b.onclick = () => run(async () => { const x = await api(`/trains/${b.closest('tr').dataset.id}/copy`, { method: 'POST' }); location.hash = '#/zug/' + x.id; }));
     $$('.dl').forEach(b => b.onclick = () => { if (confirm('Zug wirklich löschen?')) run(async () => { await api('/trains/' + b.closest('tr').dataset.id, { method: 'DELETE' }); load(); }); });
   });
   let ft; $$('[data-f]').forEach(i => { i.value = TF[i.dataset.f]; i.oninput = () => { TF[i.dataset.f] = i.value; clearTimeout(ft); ft = setTimeout(load, 250); }; });
   $('#fx').onclick = () => { Object.keys(TF).forEach(k => TF[k] = ''); $$('[data-f]').forEach(i => i.value = ''); load(); };
-  if ($('#new')) $('#new').onclick = () => run(async () => { const today = new Date().toISOString().slice(0, 10); const r = await api('/trains', { method: 'POST', body: { titel: 'Neuer Zug', data: { zug: '', datum: today, name: ME.name, von: '', nach: '', minbrh: null, vmax: null, bremsstellung: 'P', gefahrgut: false, wagons: [], loks: [], abst: { sich: 'druck' }, vorb: {} } } }); location.hash = '#/zug/' + r.id; });
+  if ($('#new')) $('#new').onclick = neuerZug;
   load();
+}
+const neuerZug = () => run(async () => { const r = await api('/trains', { method: 'POST', body: { titel: 'Neuer Zug', data: { zug: '', datum: isoTag(), name: ME.name, von: '', nach: '', minbrh: null, vmax: null, bremsstellung: 'P', gefahrgut: false, wagons: [], loks: [], abst: { sich: 'druck' }, vorb: {} } } }); location.hash = '#/zug/' + r.id; });
+
+// ================= Start (Dashboard) =================
+const isoTag = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; // Ortszeit, nicht UTC
+const deTag = s => String(s || '').split('-').reverse().join('.');
+const strecke = t => [t.von, t.nach].filter(Boolean).map(esc).join(' → ');
+async function startView(app) {
+  app.innerHTML = layout('start', '<h1>Start</h1><p class="muted" id="ld">lädt …</p>');
+  const r = await run(() => api('/dashboard?heute=' + isoTag())); if (!$('#ld')) return;
+  if (!r) { $('#ld').textContent = 'Übersicht konnte nicht geladen werden. Schadcodes sind auch offline verfügbar.'; return; }
+  const nurLes = ME.role === 'dispo', offenT = nurLes ? 'Offene Züge' : 'Meine offenen Züge';
+  const liste = (ts, leer, mitErst) => ts.length ? `<div class="tablew"><table><tr><th>Zug</th><th>Datum</th><th>Strecke</th><th class="num">Wagen</th><th>Status</th>${mitErst ? '<th>Ersteller</th>' : ''}</tr>${ts.map(t => `<tr><td><a href="#/zug/${t.id}">${esc(t.zug ? 'Zug ' + t.zug : t.titel)}</a>${t.status === 'offen' && t.warn.length ? ` <span class="badge red" title="${esc(t.warn.join('\n'))}">⚠ ${t.warn.length}</span>` : ''}</td><td>${esc(deTag(t.datum))}</td><td>${strecke(t)}</td><td class="num">${t.n}</td><td>${stBadge(t.status)}</td>${mitErst ? `<td>${esc(t.ersteller || 'unbekannt')}</td>` : ''}</tr>`).join('')}</table></div>` : `<p class="muted">${leer}</p>`;
+  const mehr = (n, k, ziel) => n > k ? `<p class="muted">${k} von ${n} angezeigt.${ziel ? ` <a href="#/${ziel}">Alle anzeigen</a>` : ''}</p>` : '';
+  app.innerHTML = layout('start', `<div class="row" style="margin-bottom:12px"><h1 style="margin:0">Start</h1><span class="sp" style="flex:1"></span>${darfSchreiben() ? '<button id="new">+ Neuer Zug</button>' : ''}</div>
+  <div class="sum kach" style="margin-bottom:12px"><div>${offenT}<b>${r.offen_n}</b></div><div>Züge heute<b>${r.heute.length}</b></div><div>Offene Züge mit Hinweisen<b class="${r.warn_n ? 'err' : ''}">${r.warn_n}</b></div><div>Wagen mit offenen Schäden<b class="${r.schaeden_n ? 'err' : ''}">${r.schaeden_n}</b></div></div>
+  <div class="card"><h2>Züge heute</h2>${liste(r.heute, 'Heute keine Züge.', siehtAlle())}</div>
+  <div class="card"><h2>${offenT}</h2>${liste(r.offen, 'Keine offenen Züge.', nurLes)}${mehr(r.offen_n, r.offen.length, 'zuege')}</div>
+  <div class="card"><h2>Offene Züge mit Hinweisen</h2>${r.warn.length ? r.warn.map(t => `<div class="warn"><a href="#/zug/${t.id}"><b>${esc(t.titel)}</b></a>${siehtAlle() ? ` <span class="muted">${esc(t.ersteller || 'unbekannt')}</span>` : ''}<br>${t.warn.map(esc).join('<br>')}</div>`).join('') : '<p class="muted">Keine Hinweise.</p>'}${mehr(r.warn_n, r.warn.length)}${r.geprueft ? `<p class="muted">Geprüft wurden die ${r.geprueft} zuletzt geänderten offenen Züge.</p>` : ''}</div>
+  <div class="card"><h2>Wagen mit offenen Schäden</h2>${r.schaeden.length ? `<div class="tablew"><table><tr><th>Wagen</th><th>Gattung</th><th class="num">Offen</th><th>Letzte Meldung</th></tr>${r.schaeden.map(w => `<tr><td><a href="#" class="wo" data-id="${w.id}">${fmtN(w.nummer)}</a></td><td>${esc(w.gattung)}</td><td class="num">${w.n}</td><td style="white-space:normal;min-width:200px">${esc(w.text)} <span class="muted">${new Date(w.zuletzt).toLocaleDateString('de-DE')}</span></td></tr>`).join('')}</table></div>` : '<p class="muted">Keine offenen Schäden.</p>'}${mehr(r.schaeden_n, r.schaeden.length, istWM() ? 'schaeden' : '')}</div>`);
+  if ($('#new')) $('#new').onclick = neuerZug;
+  $$('.wo').forEach(a => a.onclick = ev => { ev.preventDefault(); wagonDialog(+a.dataset.id, () => { if (route()[0] === 'start' || !route().length) startView(app); }); });
+}
+
+// ================= Dispo-Ansicht (Dispo, Admin) =================
+let DTAG = null;
+async function dispoView(app) {
+  if (!istDispo()) { location.hash = '#/start'; return; }
+  DTAG ||= isoTag();
+  app.innerHTML = layout('dispo', `<h1>Dispo</h1><div class="card"><div class="row" style="margin-bottom:8px"><h2 style="margin:0">Züge am</h2><button class="sm sec" id="dv" title="Vorheriger Tag">◀</button><input type="date" id="dd" style="width:auto"><button class="sm sec" id="dn" title="Nächster Tag">▶</button><button class="sm sec" id="dh">Heute</button></div><div id="dz"></div></div>
+  <div class="card"><h2>Wagenstandorte</h2><p class="muted">Letzte Abstellung laut Meldezettel Abstellung (Betriebsstelle im Zug eingetragen). „Danach auch in“ zeigt Züge vom selben oder einem späteren Tag – dann steht der Wagen evtl. nicht mehr dort.</p><div class="row" style="margin-bottom:8px"><input id="sw" placeholder="Wagennummer (auch Teil)" inputmode="numeric" style="max-width:240px"><input id="so" placeholder="Betriebsstelle" style="max-width:240px"></div><div class="tablew" id="sl"></div></div>`);
+  let s1 = 0, s2 = 0;
+  const zl = t => `<a href="#/zug/${t.id}">${esc(t.titel)}</a>`;
+  const tag = () => run(async () => {
+    const my = ++s1; $('#dd').value = DTAG;
+    const r = await api('/dispo?datum=' + DTAG); if (my !== s1 || !$('#dz')) return;
+    $('#dz').innerHTML = r.doppelt.map(w => `<div class="warn">⚠ ${w.lok ? 'Lok im Schlepp' : 'Wagen'} ${fmtN(w.nummer)} steht an diesem Tag in mehreren Zügen: ${w.zuege.map(zl).join(', ')}</div>`).join('') + (r.zuege.length ? `<div class="tablew"><table><tr><th>Zug</th><th>Von</th><th>Nach</th><th class="num">Wagen</th><th class="num">Länge m</th><th class="num">Gewicht t</th><th class="num">Brh. vorh./erf.</th><th>Status</th><th>Ersteller</th><th>Hinweise</th></tr>${r.zuege.map(t => `<tr><td><a href="#/zug/${t.id}">${esc(t.zug || t.titel)}</a></td><td>${esc(t.von)}</td><td>${esc(t.nach)}</td><td class="num">${t.n}</td><td class="num">${fmtDe(t.laenge)}</td><td class="num">${t.gewicht ?? ''}</td><td class="num ${t.minbrh && t.vorh < t.minbrh ? 'err' : ''}">${t.vorh ?? ''} / ${t.minbrh ?? '–'}</td><td>${stBadge(t.status)}</td><td>${esc(t.ersteller || 'unbekannt')}</td><td style="white-space:normal;min-width:180px">${t.warn.map(esc).join('<br>')}</td></tr>`).join('')}</table></div><p class="muted">Länge und Gewicht: Gesamtzug mit Triebfahrzeugen.</p>` : '<p class="muted">Keine Züge an diesem Tag.</p>');
+  });
+  const orte = () => run(async () => {
+    const my = ++s2, r = await api(`/dispo/standorte?wagen=${encodeURIComponent($('#sw').value)}&ort=${encodeURIComponent($('#so').value)}`); if (my !== s2 || !$('#sl')) return;
+    $('#sl').innerHTML = (r.total > r.rows.length ? `<div class="warn">${r.rows.length} von ${r.total} Wagen angezeigt, bitte Suche benutzen.</div>` : '') + (r.rows.length ? `<table><tr><th>Wagen</th><th>Gattung</th><th>Betriebsstelle</th><th>Gleis</th><th>Abgestellt am</th><th>Aus Zug</th><th>Danach auch in</th></tr>${r.rows.map(w => `<tr><td>${fmtN(w.nummer)}</td><td>${esc(w.gattung)}</td><td>${esc(w.bst)}</td><td>${esc(w.gleis)}</td><td>${esc(deTag(w.datum))} ${esc(w.uhrzeit)}</td><td>${zl({ id: w.zug_id, titel: w.titel })}</td><td style="white-space:normal">${(w.danach || []).map(zl).join(', ')}</td></tr>`).join('')}</table>` : '<p class="muted">Keine Abstellungen gefunden.</p>');
+  });
+  const um = n => { const [y, m, d] = DTAG.split('-').map(Number); DTAG = isoTag(new Date(y, m - 1, d + n)); tag(); };
+  $('#dv').onclick = () => um(-1); $('#dn').onclick = () => um(1); $('#dh').onclick = () => { DTAG = isoTag(); tag(); };
+  $('#dd').onchange = e => { if (e.target.value) { DTAG = e.target.value; tag(); } else e.target.value = DTAG; };
+  let t; $('#sw').oninput = $('#so').oninput = () => { clearTimeout(t); t = setTimeout(orte, 250); };
+  tag(); orte();
 }
 
 // ================= Schadmeldungen (Wagenmeister, Admin) =================

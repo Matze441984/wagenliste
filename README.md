@@ -27,6 +27,8 @@ Backup: `docker compose exec db pg_dump -U wagenliste wagenliste > backup.sql`
 - Rollen: Benutzer, Wagenmeister (zusätzlich Übersicht aller Schadmeldungen), Dispo (sieht alles, ändert nichts), Admin
 - Züge bearbeitet nur der Ersteller (oder ein Admin). Andere sehen sie mit dem Recht „Alle Wagenlisten sehen“ (Benutzerverwaltung), Dispo und Admin immer
 - Abschließen friert Stammdaten und Berechnung eines Zuges ein; Wieder öffnen wird protokolliert
+- Startseite: Züge heute, offene Züge, Hinweise (z. B. fehlende Bremshundertstel), Wagen mit offenen Schäden
+- Dispo-Ansicht (Rolle Dispo, Admin): Züge je Tag, mehrfach eingeplante Wagen, letzter Wagenstandort laut Meldezettel Abstellung
 - Zugübersicht mit Filter nach Zugnummer, Wagennummer, Datum, Ersteller und Status
 - Zug zusammenstellen, sortieren, als Vorlage kopieren; Summen, Bremshundertstel, fehlende Bremshundertstel
 - Handbremse: bodenbedienbar → „(H)“, bühnenbedient → „H“, plus Festhaltekraft in kN in den Bemerkungen

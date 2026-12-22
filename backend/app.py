@@ -1,5 +1,5 @@
 """Wagenliste – FastAPI-Backend (PostgreSQL, Login, Wagen/Loks/Schäden/Züge, PDF)."""
-import os, hmac, hashlib, secrets, time, json, base64, ipaddress, threading
+import os, hmac, hashlib, secrets, time, json, base64, ipaddress, threading, logging
 from contextlib import asynccontextmanager
 from typing import Optional
 import psycopg
@@ -130,6 +130,11 @@ ROLES = ('admin', 'user', 'dispo', 'wagenmeister')
 def writer(u=Depends(user)):
     if u['role'] == 'dispo':
         raise HTTPException(403, 'Die Rolle Dispo darf nur lesen')
+    return u
+
+def dispo(u=Depends(user)):
+    if u['role'] not in ('admin', 'dispo'):
+        raise HTTPException(403, 'Nur Dispo oder Admin')
     return u
 
 def wagenmeister(u=Depends(user)):
@@ -668,6 +673,76 @@ def _num(o):
 @app.get('/api/trains/{tid}/calc')
 def train_calc(tid: int, u=Depends(user)):
     return _num(calc_train(load_train(tid, u)))
+
+# ---------- Start (Dashboard) und Dispo ----------
+def kurz(ts):
+    """Kurzfassung mit Berechnung für mehrere Züge; Stammdaten werden gesammelt geladen."""
+    offen = [t for t in ts if not t['snapshot']]
+    alle = dict(data=dict(wagons=[e for t in offen for e in t['data'].get('wagons', [])], loks=[e for t in offen for e in t['data'].get('loks', [])]))
+    ws, ls = load_stamm(alle, q)
+    out = []
+    for t in ts:
+        d = t['data']; k = dict(id=t['id'], titel=t['titel'], status=t['status'], ersteller=t['ersteller'], updated_at=t['updated_at'],
+                                zug=d.get('zug') or '', datum=d.get('datum') or '', von=d.get('von') or '', nach=d.get('nach') or '', n=len(d.get('wagons', [])))
+        try:
+            r = _num(t['snapshot']['calc'] if t['snapshot'] else calc_result(t, ws, ls)); c = r['c']
+            k.update(laenge=c['L'] + c['LL'], gewicht=c['GT'], vorh=c['vorh'], minbrh=r['minbrh'], warn=r['warn'] + ['⚠ ' + x for x in r['damage_warn']],
+                     wagen=[dict(id=w['id'], lok=w['lok'], nummer=w['nummer']) for w in r['wagons']])
+        except Exception:   # ein fehlerhafter Zug darf die Übersicht nicht verhindern
+            logging.getLogger('uvicorn.error').exception('Zug %s nicht berechenbar', t['id'])
+            k.update(laenge=None, gewicht=None, vorh=None, minbrh=None, warn=['Berechnung nicht möglich, bitte Zug prüfen'], wagen=[])
+        out.append(k)
+    return out
+
+@app.get('/api/dashboard')
+def dashboard(heute: str, u=Depends(user)):
+    sicht, a = ('true', []) if sees_all(u) else ('t.created_by_id=%s', [u['id']])
+    mein, ma = ('true', []) if u['role'] == 'dispo' else ('t.created_by_id=%s', [u['id']])   # Dispo hat keine eigenen Züge
+    PRUEF = 200
+    offen = kurz(q(TSEL + f" WHERE {sicht} AND t.status='offen' ORDER BY t.updated_at DESC LIMIT %s", a + [PRUEF]))
+    warn = [t for t in offen if t['warn']]
+    return dict(
+        offen=kurz(q(TSEL + f" WHERE {mein} AND t.status='offen' ORDER BY t.updated_at DESC LIMIT 10", ma)),
+        offen_n=q(f"SELECT count(*)::int AS n FROM trains t WHERE {mein} AND t.status='offen'", ma, one=True)['n'],
+        heute=kurz(q(TSEL + f" WHERE {sicht} AND t.data->>'datum'=%s ORDER BY t.data->>'zug', t.id", a + [heute])),
+        warn=warn[:10], warn_n=len(warn), geprueft=PRUEF if len(offen) == PRUEF else None,
+        schaeden=q("""SELECT w.id,w.nummer,w.gattung,count(*)::int AS n,max(d.created_at) AS zuletzt,(array_agg(d.text ORDER BY d.created_at DESC))[1] AS text
+                      FROM damages d JOIN wagons w ON w.id=d.wagon_id WHERE d.status='offen' GROUP BY w.id ORDER BY zuletzt DESC LIMIT 10"""),
+        schaeden_n=q("SELECT count(DISTINCT wagon_id)::int AS n FROM damages WHERE status='offen'", one=True)['n'])
+
+@app.get('/api/dispo')
+def dispo_tag(datum: str, u=Depends(dispo)):
+    ts = kurz(q(TSEL + " WHERE t.data->>'datum'=%s ORDER BY t.data->>'zug', t.id", (datum,)))
+    vor = {}
+    for t in ts:
+        for w in t.pop('wagen'):
+            e = vor.setdefault((w['lok'], w['id']), dict(nummer=w['nummer'], lok=w['lok'], zuege={}))
+            e['zuege'][t['id']] = t['titel']
+    return dict(zuege=ts, doppelt=[dict(nummer=e['nummer'], lok=e['lok'], zuege=[dict(id=i, titel=x) for i, x in e['zuege'].items()]) for e in vor.values() if len(e['zuege']) > 1])
+
+# Jeder Einsatz eines Wagens / einer geschleppten Lok in einem datierten Zug. „danach“ lässt Züge vom selben Tag weg,
+# wenn beide Abstellungen eine Uhrzeit haben: ort ist die späteste, die andere war also vorher.
+EINSATZ = """WITH e AS (
+  SELECT t.id AS zug_id, t.titel, t.status, t.data->>'datum' AS datum, COALESCE(t.data->'abst'->>'uhrzeit','') AS uhrzeit,
+         btrim(COALESCE(t.data->'abst'->>'bst','')) AS bst, COALESCE(t.data->'abst'->>'gleis','') AS gleis,
+         (x->>'id')::int AS wid, COALESCE((x->>'lok')::boolean,false) AS lok
+  FROM trains t, jsonb_array_elements(COALESCE(t.data->'wagons','[]')) x WHERE COALESCE(t.data->>'datum','')<>''),
+ort AS (SELECT DISTINCT ON (lok,wid) * FROM e WHERE bst<>'' ORDER BY lok,wid,datum DESC,uhrzeit DESC,zug_id DESC),
+s AS (SELECT ort.*, COALESCE(w.nummer,l.nummer) AS nummer, CASE WHEN ort.lok THEN 'Lok' ELSE w.gattung END AS gattung
+  FROM ort LEFT JOIN wagons w ON w.id=ort.wid AND NOT ort.lok LEFT JOIN locos l ON l.id=ort.wid AND ort.lok
+  WHERE COALESCE(w.nummer,l.nummer) IS NOT NULL)
+"""
+
+@app.get('/api/dispo/standorte')
+def standorte(wagen: str = '', ort: str = '', u=Depends(dispo)):
+    where, args = ['true'], []
+    if calc.digits(wagen): where.append('nummer LIKE %s'); args.append('%' + calc.digits(wagen) + '%')
+    if ort.strip(): where.append('bst ILIKE %s'); args.append('%' + ort.strip() + '%')
+    w = ' WHERE ' + ' AND '.join(where)
+    return dict(total=q(EINSATZ + 'SELECT count(*)::int AS n FROM s' + w, args, one=True)['n'],
+                rows=q(EINSATZ + """SELECT s.*, (SELECT jsonb_agg(jsonb_build_object('id',e.zug_id,'titel',e.titel) ORDER BY e.datum,e.zug_id) FROM e
+                         WHERE e.lok=s.lok AND e.wid=s.wid AND e.zug_id<>s.zug_id AND (e.datum>s.datum
+                           OR (e.datum=s.datum AND NOT (e.bst<>'' AND e.uhrzeit<>'' AND s.uhrzeit<>'')))) AS danach FROM s""" + w + ' ORDER BY datum DESC,bst,gleis,nummer LIMIT 300', args))
 
 KINDS = {'wagenliste': 'Wagenliste', 'bremszettel': 'Bremszettel', 'abstellung': 'Meldezettel Abstellung', 'zugvorbereitung': 'Meldezettel Zugvorbereitung'}
 

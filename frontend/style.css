@@ -51,6 +51,7 @@ tr.click{cursor:pointer}tr.click:hover{background:var(--hov)}
 .big{font-size:22px;font-weight:700;letter-spacing:.5px}
 .sum{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
 .sum div{background:var(--soft);border-radius:8px;padding:7px 10px}.sum b{display:block;font-size:19px}
+.kach div{background:var(--card);border:1px solid var(--bd)}
 .login{max-width:340px;margin:12vh auto}
 .two{display:grid;grid-template-columns:minmax(260px,330px) 1fr;gap:12px}
 @media(max-width:800px){.two{grid-template-columns:1fr}main{padding:8px}}

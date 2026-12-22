@@ -1,5 +1,5 @@
 """Wagenliste – FastAPI-Backend (PostgreSQL, Login, Wagen/Loks/Schäden/Züge, PDF)."""
-import os, hmac, hashlib, secrets, time, json, base64
+import os, hmac, hashlib, secrets, time, json, base64, ipaddress, threading
 from contextlib import asynccontextmanager
 from typing import Optional
 import psycopg
@@ -117,17 +117,35 @@ def admin(u=Depends(user)):
 class Login(BaseModel):
     username: str; password: str
 
-_fails = {}
+_fails, _fails_lock = {}, threading.Lock()   # Adresse -> Zeitpunkte der Fehlversuche
+
+def client_ip(request: Request) -> str:
+    """Adresse des Aufrufers für die Login-Sperre.
+    X-Real-IP setzt der nginx-Proxy selbst. Der erste Eintrag in X-Forwarded-For (= request.client bei uvicorn
+    mit --forwarded-allow-ips "*") kommt dagegen vom Aufrufer; verlässlich ist dort nur der letzte."""
+    h = request.headers
+    for v in (h.get('x-real-ip'), h.get('x-forwarded-for', '').split(',')[-1], request.client.host if request.client else ''):
+        try: a = ipaddress.ip_address((v or '').strip())
+        except ValueError: continue
+        # IPv6: ein Anschluss hat ein ganzes /64-Netz, daher das Netz sperren
+        return str(ipaddress.ip_network((a, 64), strict=False)) if a.version == 6 else str(a)
+    return '?'
+
 @app.post('/api/login')
 def login(b: Login, response: Response, request: Request):
-    ip = request.client.host if request.client else '?'
-    f = [t for t in _fails.get(ip, []) if t > time.time() - 300]
-    if len(f) >= 10:
-        raise HTTPException(429, 'Zu viele Versuche, bitte 5 Minuten warten')
+    ip, now = client_ip(request), time.time()
+    with _fails_lock:   # Versuch vorab zählen, damit parallele Anfragen die Grenze nicht umgehen
+        for k in list(_fails):
+            _fails[k] = [t for t in _fails[k] if t > now - 300]
+            if not _fails[k]: del _fails[k]
+        if len(_fails.get(ip, [])) >= 10:
+            raise HTTPException(429, 'Zu viele Versuche, bitte 5 Minuten warten')
+        _fails.setdefault(ip, []).append(now)
     u = q('SELECT * FROM users WHERE lower(username)=lower(%s)', (b.username,), one=True)
     if not u or not u['active'] or not check_pw(b.password, u['pw']):
-        _fails[ip] = f + [time.time()]
         raise HTTPException(401, 'Benutzername oder Passwort falsch')
+    with _fails_lock:   # erfolgreicher Versuch zählt nicht
+        if now in _fails.get(ip, []): _fails[ip].remove(now)
     response.set_cookie('session', sign(dict(uid=u['id'], exp=time.time() + 30 * 86400)), max_age=30 * 86400,
                         httponly=True, samesite='lax', secure=COOKIE_SECURE)
     return dict(id=u['id'], username=u['username'], name=u['name'], role=u['role'])

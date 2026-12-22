@@ -16,7 +16,8 @@ Updates von Hand: `./deploy.sh [branch]`.
     cp .env.example .env      # Passwörter setzen, SECRET_KEY: openssl rand -hex 32
     docker compose up -d --build
 App läuft auf 127.0.0.1:8080. Davor einen HTTPS-Proxy setzen (Plesk: Docker-Proxy-Regel bzw. nginx-Zusatzdirektive
-`proxy_pass http://127.0.0.1:8080;`). Ohne HTTPS nur lokal testen mit `COOKIE_SECURE=0`.
+`proxy_pass http://127.0.0.1:8080;`). Der Proxy muss `proxy_set_header X-Real-IP $remote_addr;` setzen, sonst lässt sich
+die Login-Sperre (10 Fehlversuche in 5 Minuten pro Adresse) umgehen; `setup.sh` zeigt die vollständige nginx-Konfiguration. Ohne HTTPS nur lokal testen mit `COOKIE_SECURE=0`.
 Erster Login: ADMIN_USER / ADMIN_PASSWORD aus der .env, danach unter „Benutzer“ Kollegen anlegen.
 Backup: `docker compose exec db pg_dump -U wagenliste wagenliste > backup.sql`
 

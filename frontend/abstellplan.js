@@ -5,7 +5,7 @@ const PL = { sel: new Map(), akt: '30', q: '', ende: 'rechts', wahl: false }; //
 const PRI = { W: [-1, 0], E: [1, 0], NE: [.62, -.78], NW: [-.62, -.78], SE: [.62, .78], SW: [-.62, .78] };
 
 async function planView(app) {
-  let P = null, seq = 0, treffer = [];
+  let P = null, seq = 0, treffer = [], zieht = false;
   app.innerHTML = layout('abstellplan', `<div class="row"><h1>Abstellplan Göppingen</h1><span class="sp" style="flex:1"></span><input id="pq" type="search" placeholder="Fahrzeug suchen (Nummer, Gattung)" style="max-width:300px"><button id="pneu" hidden>+ Fahrzeug</button></div>
   <p class="muted" style="margin-top:0">Zeigt, was Dispo und Wagenmeister eingetragen haben. Kein Nachweis, dass ein Gleis frei ist. Weichen werden hier nur eingetragen, nicht gestellt.</p>
   <div id="ptr"></div><div id="psel" class="planbar" hidden></div>
@@ -111,7 +111,7 @@ async function planView(app) {
     return `<g class="we" data-w="${esc(b.id)}" tabindex="0" role="button" aria-label="Weiche ${esc(w.name)}"><title>Weiche ${esc(w.name)}: ${esc(lageT(b.id, w.lage))}${w.gesperrt ? ' · nicht benutzbar' : ''}</title><circle class="hit" cx="${b.x}" cy="${b.y}" r="19"/>${h}<text class="wn ${w.gesperrt ? 'x' : ''}" x="${b.x + dx}" y="${b.y + dy}" text-anchor="${an}">${esc(w.name)}</text></g>`;
   };
   function draw() {
-    if (!da() || !P) return;
+    if (!da() || !P || zieht) return; // beim Ziehen nicht neu zeichnen
     const qd = digits(PL.q), ql = PL.q.trim().toLowerCase(), passt = f => !ql || (qd && digits(f.nummer).includes(qd)) || (f.nummer + ' ' + (f.gattung || '')).toLowerCase().includes(ql);
     const aktiv = k => G(k).aktiv, pw = P.prellbock, pgl = pw.gleis;
     // Strecke vom Prellbock über die eingetragenen Weichenlagen
@@ -119,12 +119,11 @@ async function planView(app) {
     let h = P.bild.verbindungen.map(([d, g]) => `<path class="k ${g.some(aktiv) ? '' : 'aus'}" d="${d}"/>`).join('') + P.bild.texte.map(([x, y, a, t]) => `<text class="tx" x="${x}" y="${y}" text-anchor="${a}">${esc(t)}</text>`).join('');
     let vor = '';
     for (const b of P.bild.gleise) {
-      const g = G(b.id), fs = auf(b.id), s = lang(fs), br = b.x1 - b.x0, zu = g.laenge && s > g.laenge, f = Math.min(g.laenge ? br / g.laenge : 1, br / (s || 1));
+      const g = G(b.id), fs = auf(b.id), s = lang(fs), br = b.x1 - b.x0, zu = g.laenge && s > g.laenge;
       const bt = g.aktiv && (g.laenge || fs.length) ? (zu ? '⚠ ' : '') + (g.laenge ? `${m0(s)}/${m0(g.laenge)} m` : `${m0(s)} m`) : '', eng = g.name.length * 12 + bt.length * 9 + 12 > br; // zu eng: Länge unter das Gleis
       h += `<g class="gl ${b.id === PL.akt && !PL.wahl ? 'on' : ''} ${g.aktiv ? '' : 'aus'}" data-g="${esc(b.id)}"><rect class="hit" x="${b.x0 - 4}" y="${b.y - 32}" width="${br + 8}" height="46" rx="6"/><path class="g" d="${b.pfad}"/><text class="nr" ${g.name.length * 12 > br ? `x="${b.x1}" text-anchor="end"` : `x="${b.x0 + 2}"`} y="${b.y - 13}">${esc(g.name)}</text>`;
       if (bt) h += `<text class="bel ${zu ? 'v' : ''}" x="${b.x1 - 2}" y="${b.y + (eng ? 25 : -13)}" text-anchor="end">${bt}</text>`;
-      let x = b.x0;
-      for (const w of fs) { const l = Math.max((w.laenge || 0) * f, 3); h += `<rect class="f ${klasse(w)} ${PL.sel.has(w.key) ? 'sel' : ''} ${passt(w) ? '' : 'dim'}" data-f="${w.key}" x="${x}" y="${b.y - 8}" width="${l}" height="16" rx="3"><title>${esc([nr(w), w.gattung, ...info(w)].filter(Boolean).join(' · '))}</title></rect>`; x += l; }
+      for (const w of fs) { h += `<rect class="f ${klasse(w)} ${PL.sel.has(w.key) ? 'sel' : ''} ${passt(w) ? '' : 'dim'}" data-f="${w.key}" x="${b.x0 + w.ort * br}" y="${b.y - 8}" width="${w.breite * br}" height="16" rx="3"><title>${esc([nr(w), w.gattung, ...info(w)].filter(Boolean).join(' · '))}</title></rect>`; }
       h += '</g>';
     }
     $('#ps').setAttribute('class', 'plan' + (PL.wahl ? ' wahl' : '') + (PL.sel.size ? ' ziel' : '') + (P.darf_fz ? ' darf' : ''));
@@ -136,6 +135,32 @@ async function planView(app) {
       $('#pgs').onclick = () => { const w = P.weichen.filter(x => x.grund != null && x.lage !== x.grund && !x.gesperrt); if (!w.length) return toast('Alle Weichen mit eingetragener Grundstellung liegen schon richtig'); if (confirm(`Diese Weichen in Grundstellung eintragen?\n\n${w.map(x => `Weiche ${x.name}: ${lageT(x.id, x.grund)}`).join('\n')}`)) tu('grundstellung', null, 'Grundstellung eingetragen'); };
     }
     $('#pneu').hidden = !P.darf_fz; $('#pneu').onclick = () => fremdDlg(); leiste(); detail(); listen(); trefferListe();
+  }
+  // Gleis groß: Fahrzeuge an ihrem Platz, mit Maus oder Finger verschiebbar
+  const kurz = f => f.lok || f.fremd ? (f.lok && !f.fremd && f.gattung !== 'Lok' ? f.gattung : nr(f)) : nr(f).slice(-5);
+  const streifen = (g, fs) => { const b = BG(g.id), m = g.laenge || b.x1 - b.x0; return `<div id="pst" data-gl="${esc(g.id)}" class="${P.darf_fz ? 'darf' : ''}"><div class="bahn" style="min-width:${Math.min(2400, Math.round(m * 2.2))}px">${fs.map(f => `<div class="fz ${klasse(f)} ${PL.sel.has(f.key) ? 'sel' : ''}" data-s="${f.key}" title="${nmr(f)}" style="left:${f.ort * 100}%;width:${f.breite * 100}%"><span>${esc(kurz(f))}</span></div>`).join('')}</div></div>${P.darf_fz ? '<div class="muted">Mit Maus oder Finger an die richtige Stelle ziehen. Ausgewählte Fahrzeuge bewegen sich zusammen.</div>' : ''}`; };
+  function ziehen(el) {
+    let z = null; const ende = () => { z = null; zieht = false; };
+    el.onpointerdown = e => {
+      if (e.button || zieht) return; e.preventDefault(); el.setPointerCapture(e.pointerId);
+      const gl = PL.akt, fs = auf(gl), k = el.dataset.s, mit = x => PL.sel.has(k) ? PL.sel.has(x.key) : x.key === k;
+      let min = -1, max = 1; // Spielraum bis zum Nachbarn oder Gleisende
+      fs.forEach((f, i) => { if (!mit(f)) return; const v = fs[i - 1], n = fs[i + 1]; if (!v || !mit(v)) min = Math.max(min, (v ? v.ort + v.breite : 0) - f.ort); if (!n || !mit(n)) max = Math.min(max, (n ? n.ort : 1) - f.ort - f.breite); });
+      z = { x: e.clientX, w: el.parentNode.getBoundingClientRect().width, gl, k, fs: fs.filter(mit), min: Math.min(min, 0), max: Math.max(max, 0), um: 0, los: false }; zieht = true;
+    };
+    el.onpointermove = e => {
+      if (!z) return; const px = e.clientX - z.x; if (!z.los && Math.abs(px) < 5) return; z.los = true;
+      let um = Math.min(z.max, Math.max(z.min, px / z.w)); const nah = 9 / z.w; // kurz vor dem Nachbarn einrasten
+      if (um - z.min < nah) um = z.min; else if (z.max - um < nah) um = z.max;
+      z.um = um; z.fs.forEach(f => { const x = $(`#pst [data-s="${f.key}"]`); if (x) x.style.left = (f.ort + um) * 100 + '%'; });
+    };
+    el.onpointerup = async () => {
+      if (!z) return; const y = z; ende();
+      if (!y.los) { const f = P.fahrzeuge.find(f => f.key === y.k); if (f) waehlen(f); return draw(); }
+      if (Math.abs(y.um) < 1e-6) return draw();
+      await tu('verschieben', { gleis: y.gl, fahrzeuge: y.fs.map(f => f.key), ort: y.fs[0].ort + y.um });
+    };
+    el.onpointercancel = () => { if (z) { ende(); draw(); } };
   }
   const karte = f => `<div class="wk ${klasse(f)} ${PL.sel.has(f.key) ? 'sel' : ''}" data-f="${f.key}" ${P.darf_fz ? 'tabindex="0" role="button"' : ''}><b>${nmr(f)}</b><div class="muted">${esc(f.gattung || '')} · ${f.laenge ? fmtDe(f.laenge) + ' m' : 'Länge unbekannt'}${f.schaeden ? `<br><span class="err">⚠ ${f.schaeden} offene${f.schaeden > 1 ? ' Schäden' : 'r Schaden'}</span>` : ''}${f.weg ? '<br>vermutlich abgefahren: ' + zugl(f.weg) : ''}${f.eingeplant ? '<br>eingeplant: ' + zugl(f.eingeplant) : ''}<br>seit ${new Date(f.seit).toLocaleDateString('de-DE')} · ${esc(f.wer)}</div>${f.fremd && P.darf_fz ? `<button class="sm sec" data-x="${f.key}" style="margin-top:4px">Ändern</button>` : ''}</div>`;
   function leiste() {
@@ -152,12 +177,13 @@ async function planView(app) {
   }
   function detail() {
     if ($('#pd').contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return; // beim Tippen nicht überschreiben
-    const g = G(PL.akt), fs = auf(PL.akt), s = lang(fs), r = BG(PL.akt).ri, k = fs.filter(f => PL.sel.has(f.key)).length, un = fs.filter(f => !f.laenge).length;
+    const alt = $('#pst'), roll = alt && alt.dataset.gl === PL.akt ? alt.scrollLeft : 0, g = G(PL.akt), fs = auf(PL.akt), s = lang(fs), r = BG(PL.akt).ri, k = fs.filter(f => PL.sel.has(f.key)).length, un = fs.filter(f => !f.laenge).length;
     $('#pd').innerHTML = `<div class="row" style="margin-bottom:8px"><h2 style="margin:0">Gleis ${esc(g.name)}: ${fs.length} ${fs.length === 1 ? 'Fahrzeug' : 'Fahrzeuge'}, ${m0(s)} m belegt${g.laenge ? (s > g.laenge ? ` <span class="err">⚠ ${m0(s - g.laenge)} m zu viel</span>` : `, ${m0(g.laenge - s)} m frei`) : ''}</h2><span class="sp" style="flex:1"></span>
      ${P.darf_fz && fs.length ? `<button class="sec sm" id="pal">${k === fs.length ? 'Keine' : 'Alle'} auswählen</button><button class="sec sm" id="pli" ${k && k < fs.length ? '' : 'disabled'}>◀ Richtung ${r[0]}</button><button class="sec sm" id="pre" ${k && k < fs.length ? '' : 'disabled'}>Richtung ${r[1]} ▶</button><button class="sec sm" id="pum" ${fs.length > 1 ? '' : 'disabled'}>⇅ Reihung umkehren</button>` : ''}</div>
      ${un ? `<p class="muted">Bei ${un} ${un > 1 ? 'Fahrzeugen' : 'Fahrzeug'} fehlt die Länge in den Stammdaten, sie ist nicht mitgerechnet.</p>` : ''}
-     <div class="muted">${g.aktiv ? `◀ ${r[0]} … ${r[1]} ▶` : 'Nicht zum Abstellen ausgewählt.'}</div><div class="row" style="margin:6px 0;align-items:stretch">${fs.map(karte).join('') || '<span class="muted">Keine Fahrzeuge eingetragen.</span>'}</div>
+     <div class="muted">${g.aktiv ? `◀ ${r[0]} … ${r[1]} ▶` : 'Nicht zum Abstellen ausgewählt.'}</div>${fs.length ? streifen(g, fs) : ''}<div class="row" style="margin:6px 0;align-items:stretch">${fs.map(karte).join('') || '<span class="muted">Keine Fahrzeuge eingetragen.</span>'}</div>
      ${P.darf ? `<div class="row" style="align-items:flex-end"><div><label>Bezeichnung</label><input id="pbz" maxlength="20" value="${esc(g.name)}" style="width:140px"></div><div><label>Nutzlänge (m)</label><input id="pln" inputmode="decimal" value="${g.laenge == null ? '' : String(g.laenge).replace('.', ',')}" placeholder="unbekannt" style="width:110px"></div><button class="sec" id="pgl">Speichern</button></div>` : ''}`;
+    if (fs.length) { $('#pst').scrollLeft = roll; if (P.darf_fz) $$('#pst .fz').forEach(ziehen); }
     if (P.darf) $('#pgl').onclick = () => { const t = $('#pln').value.trim(), l = num(t); if (t && l == null) return toast('Nutzlänge ist keine Zahl', true); tu('gleise/' + encodeURIComponent(g.id), { name: $('#pbz').value, laenge: l, aktiv: g.aktiv }, 'Gespeichert', 'PUT'); };
     if (!P.darf_fz || !fs.length) return;
     $('#pal').onclick = () => { fs.forEach(f => k === fs.length ? PL.sel.delete(f.key) : PL.sel.set(f.key, f)); draw(); };

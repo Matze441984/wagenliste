@@ -9,7 +9,7 @@ from psycopg_pool import ConnectionPool
 from fastapi import FastAPI, HTTPException, Request, Response, Depends
 from fastapi.responses import FileResponse, Response as RawResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 import calc, forms, wagon_csv, gleisplan
 
 DB_URL = os.environ.get('DATABASE_URL', 'postgresql://wagenliste:wagenliste@db:5432/wagenliste')
@@ -72,6 +72,7 @@ DO $$ BEGIN   -- fremde Fahrzeuge ohne Stammdaten (nur Freitext und Länge)
     ALTER TABLE plan_stand ADD CONSTRAINT plan_stand_ein_fzg CHECK (num_nonnulls(wagon_id, loco_id, fremd_id) = 1);
   END IF;
 END $$;
+ALTER TABLE plan_stand ADD COLUMN IF NOT EXISTS ort double precision;   -- linke Kante im Gleis, 0 = linkes, 1 = rechtes Ende
 CREATE TABLE IF NOT EXISTS plan_gleise(id text PRIMARY KEY, name text NOT NULL, laenge numeric, aktiv boolean NOT NULL);
 CREATE TABLE IF NOT EXISTS plan_weichen(id text PRIMARY KEY, name text NOT NULL, lage int, grund int, gesperrt boolean NOT NULL DEFAULT false);
 CREATE TABLE IF NOT EXISTS plan_erledigt(fzg text PRIMARY KEY, meldung text NOT NULL);
@@ -110,6 +111,8 @@ async def lifespan(app):
     pool = ConnectionPool(DB_URL, min_size=1, max_size=8, kwargs=dict(row_factory=dict_row), open=True, timeout=30)
     with pool.connection() as c:
         c.execute(SCHEMA)
+        run = plan_sperre(c)
+        for r in run('SELECT DISTINCT gleis FROM plan_stand WHERE ort IS NULL'): ort_sichern(c, run, r['gleis'])   # Altbestand bleibt, wo er gezeichnet war
         if not c.execute('SELECT 1 FROM users LIMIT 1').fetchone():
             u = os.environ.get('ADMIN_USER', 'admin'); pw = os.environ.get('ADMIN_PASSWORD', '')
             if not pw:
@@ -770,11 +773,35 @@ def standorte(wagen: str = '', ort: str = '', u=Depends(dispo)):
 # ---------- Abstellplan Göppingen (ansehen: alle, Fahrzeuge: Dispo/Wagenmeister/Admin, Gleise und Weichen: Dispo/Admin) ----------
 GOE = "(COALESCE({0},'') ~* 'g(ö|Ö|oe)ppingen' OR COALESCE({0},'') ~* '^\\s*TGO\\s*$')"   # Betriebsstelle im Meldezettel
 HEUTE = "to_char(now() AT TIME ZONE 'Europe/Berlin','YYYY-MM-DD')"
-PSEL = """SELECT p.gleis,p.pos,p.seit,p.wer,p.weg_zug, COALESCE('w'||p.wagon_id,'l'||p.loco_id,'f'||p.fremd_id) AS key,
+PSEL = """SELECT p.gleis,p.pos,p.ort,p.seit,p.wer,p.weg_zug, COALESCE('w'||p.wagon_id,'l'||p.loco_id,'f'||p.fremd_id) AS key,
   COALESCE(w.nummer,l.nummer,x.text) AS nummer,
   CASE WHEN l.id IS NOT NULL THEN COALESCE(NULLIF(l.name,''),'Lok') WHEN x.id IS NOT NULL THEN CASE WHEN x.lok THEN 'fremde Lok' ELSE 'fremder Wagen' END ELSE w.gattung END AS gattung,
   COALESCE(w.laenge,l.laenge,x.laenge) AS laenge, (l.id IS NOT NULL OR COALESCE(x.lok,false)) AS lok, x.id IS NOT NULL AS fremd
   FROM plan_stand p LEFT JOIN wagons w ON w.id=p.wagon_id LEFT JOIN locos l ON l.id=p.loco_id LEFT JOIN plan_fremd x ON x.id=p.fremd_id"""
+
+def ort_rechnen(fs, g):
+    """Setzt ort und breite (Anteil am Gleis, 0 bis 1) der Fahrzeuge eines Gleises in ihrer Reihenfolge: ohne Überlappung, ohne ort direkt hinter
+    dem vorigen. Ohne Nutzlänge zählt die gezeichnete Länge; reicht das Gleis nicht, wird alles lückenlos zusammengeschoben."""
+    b = gleisplan.GL[g['id']]; strich = b['x1'] - b['x0']; mass = float(g['laenge'] or strich)
+    for f in fs: f['breite'] = max(float(f['laenge'] or 0) / mass, 3 / strich)
+    summe = sum(f['breite'] for f in fs)
+    if summe >= 1:
+        for f in fs: f['breite'] /= summe; f['ort'] = 0
+    x = 0
+    for f in fs: f['ort'] = max(x, x if f['ort'] is None else f['ort']); x = f['ort'] + f['breite']
+    x = 1
+    for f in reversed(fs): f['ort'] = max(0, min(f['ort'], x - f['breite'])); x = f['ort']
+    return fs
+
+def ort_lesen(run, gleis):
+    g = next((g for g in plan_gleise(run) if g['id'] == gleis), None)
+    return ort_rechnen(run(PSEL + ' WHERE p.gleis=%s ORDER BY p.pos,p.id', (gleis,)), g) if g else []
+
+def ort_schreiben(c, fs):
+    for f in fs: c.execute(f"UPDATE plan_stand SET ort=%s WHERE {SPALTE[f['key'][0]]}=%s", (f['ort'], int(f['key'][1:])))
+
+def ort_sichern(c, run, gleis): ort_schreiben(c, ort_lesen(run, gleis))
+
 SPALTE = dict(w='wagon_id', l='loco_id', f='fremd_id')   # Schlüssel w12 / l3 / f4 -> Spalte in plan_stand
 
 def plan_gleise(run):
@@ -822,6 +849,7 @@ def abstellplan(u=Depends(user)):
     darf = u['role'] in ('admin', 'dispo'); darf_fz = darf or u['role'] == 'wagenmeister'
     gl, we = plan_gleise(q), plan_weichen(q)
     fz = q(PSEL + ' ORDER BY p.gleis,p.pos,p.id')
+    for g in gl: ort_rechnen([f for f in fz if f['gleis'] == g['id']], g)
     sch = {r['wagon_id']: r['n'] for r in q("SELECT wagon_id,count(*)::int AS n FROM damages WHERE status='offen' GROUP BY wagon_id")}
     # offene Züge ab heute (ohne solche, die laut Meldezettel in Göppingen abgestellt wurden) = eingeplant
     plan = {}
@@ -858,6 +886,9 @@ class Setzen(Fahrzeuge):
 
 class Reihe(Fahrzeuge):
     gleis: str
+
+class Verschieben(Reihe):
+    ort: float = Field(ge=-1, le=2, allow_inf_nan=False)
 
 class Entfernen(Fahrzeuge):
     abgefahren: bool = False
@@ -919,11 +950,19 @@ def einstellen(c, run, u, b):
     fs = {r['key']: r for r in run("SELECT 'w'||id AS key,nummer FROM wagons WHERE id=ANY(%s) UNION ALL SELECT 'l'||id,nummer FROM locos WHERE id=ANY(%s) UNION ALL SELECT 'f'||id,text FROM plan_fremd WHERE id=ANY(%s)", (ids('w'), ids('l'), ids('f')))}
     if len(fs) != len(ks): raise HTTPException(404, 'Fahrzeug nicht gefunden')
     namen = {x['id']: x['name'] for x in plan_gleise(run)}; alt = {f['key']: namen.get(f['gleis'], f['gleis']) for f in run(PSEL)}
-    plan_weg(c, ks)
+    plan_weg(c, ks); da = ort_lesen(run, b.gleis)
     r = run('SELECT COALESCE(min(pos),0) AS a, COALESCE(max(pos),0) AS b FROM plan_stand WHERE gleis=%s', (b.gleis,))[0]
     start = r['a'] - len(ks) if b.ende == 'links' else r['b'] + 1
     for i, k in enumerate(ks):
         c.execute(f"INSERT INTO plan_stand({SPALTE[k[0]]},gleis,pos,wer) VALUES(%s,%s,%s,%s)", (int(k[1:]), b.gleis, start + i, u['name']))
+    # Leeres Gleis: ans gewählte Ende. Sonst ohne Lücke an die vorhandenen Fahrzeuge.
+    alle = run(PSEL + ' WHERE p.gleis=%s ORDER BY p.pos,p.id', (b.gleis,)); neu = [f for f in alle if f['key'] in ks]
+    breit = sum(f['breite'] for f in ort_rechnen([dict(f) for f in neu], g))
+    x = (da[0]['ort'] if da else breit) - breit if b.ende == 'links' else da[-1]['ort'] + da[-1]['breite'] if da else 1 - breit
+    vorn = {f['key']: f['ort'] for f in da}
+    for f in alle: f['ort'] = vorn.get(f['key'])
+    if neu: neu[0]['ort'] = x
+    ort_schreiben(c, ort_rechnen(alle, g))
     gruppen = {}
     for k in ks: gruppen.setdefault(alt.get(k), []).append(fs[k])
     for von, liste in gruppen.items(): plan_log(c, u, 'Fahrzeug', f"{nummern(liste)}: " + (f"Gleis {von} ans {'linke' if b.ende == 'links' else 'rechte'} Ende" if von == g['name'] else f"{'Gleis ' + von if von else 'neu'} → Gleis {g['name']}"))
@@ -968,8 +1007,30 @@ def plan_reihe(b: Reihe, u=Depends(abstellen)):
     with pool.connection() as c:
         run = plan_sperre(c); da = {f['key']: f for f in run(PSEL + ' WHERE p.gleis=%s', (b.gleis,))}
         if set(da) != set(ks): raise HTTPException(409, 'Das Gleis wurde inzwischen geändert – bitte neu laden')
+        vor = ort_lesen(run, b.gleis); x = vor[0]['ort']; luecken = [n['ort'] - f['ort'] - f['breite'] for f, n in zip(vor, vor[1:])] + [0]
         for i, k in enumerate(ks): c.execute(f"UPDATE plan_stand SET pos=%s WHERE {SPALTE[k[0]]}=%s", (i, int(k[1:])))
+        nach = ort_lesen(run, b.gleis)
+        for f, l in zip(nach, luecken): f['ort'] = x; x += f['breite'] + l   # Lücken bleiben an ihrem Platz in der Reihe
+        ort_schreiben(c, nach)
         plan_log(c, u, 'Fahrzeug', f"Reihenfolge Gleis {next((g['name'] for g in plan_gleise(run) if g['id'] == b.gleis), b.gleis)}: {nummern([da[k] for k in ks])}")
+    return {}
+
+@app.post('/api/abstellplan/verschieben')
+def plan_verschieben(b: Verschieben, u=Depends(abstellen)):
+    """Fahrzeuge im Gleis frei verschieben: ort = neue linke Kante des vordersten. Bis zum nächsten Fahrzeug oder Gleisende, Reihenfolge bleibt."""
+    ks = set(fz_keys(b))
+    with pool.connection() as c:
+        run = plan_sperre(c); fs = ort_lesen(run, b.gleis); mit = [f for f in fs if f['key'] in ks]
+        if len(mit) != len(ks): raise HTTPException(409, 'Der Plan wurde inzwischen geändert – bitte neu laden')
+        um = b.ort - mit[0]['ort']
+        for i, f in enumerate(fs):
+            if f['key'] not in ks: continue
+            if i == 0 or fs[i - 1]['key'] not in ks: um = max(um, (fs[i - 1]['ort'] + fs[i - 1]['breite'] if i else 0) - f['ort'])
+            if i == len(fs) - 1 or fs[i + 1]['key'] not in ks: um = min(um, (fs[i + 1]['ort'] if i < len(fs) - 1 else 1) - f['ort'] - f['breite'])
+        if abs(um) < 1e-6: return {}
+        for f in mit: f['ort'] += um
+        ort_schreiben(c, fs)
+        plan_log(c, u, 'Fahrzeug', f"{nummern(mit)}: auf Gleis {next(g['name'] for g in plan_gleise(run) if g['id'] == b.gleis)} nach {'links' if um < 0 else 'rechts'} verschoben")
     return {}
 
 @app.post('/api/abstellplan/entfernen')

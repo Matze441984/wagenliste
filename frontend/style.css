@@ -80,3 +80,8 @@ input.ov{background:var(--ovb);border-color:var(--ovl);font-weight:600}
 .wk.fs{border-left-color:var(--fs)}.wk.fe{border-left-color:var(--fe)}.wk.fl{border-left-color:var(--fl)}.wk.fa{border-left-color:var(--fa)}
 main:has(svg.plan){max-width:1700px}
 .planbar{position:sticky;z-index:4;display:flex;gap:8px;flex-wrap:wrap;align-items:center;background:var(--chip);border:1px solid var(--foc);border-radius:10px;padding:8px 12px;margin-bottom:12px}.planbar[hidden]{display:none}
+#pst{overflow-x:auto;margin:6px 0 2px;touch-action:pan-x pan-y}#pst .bahn{position:relative;height:50px;background:linear-gradient(var(--gl),var(--gl)) 0 40px/100% 3px no-repeat}
+#pst .fz{position:absolute;top:6px;height:34px;box-sizing:border-box;border:1px solid var(--card);border-radius:5px;color:#fff;font-size:12px;font-weight:600;display:flex;align-items:center;justify-content:center;overflow:hidden;white-space:nowrap;user-select:none;-webkit-user-select:none}
+#pst.darf .fz{cursor:grab;touch-action:none}#pst.darf .fz:active{cursor:grabbing}#pst .fz.sel{outline:3px solid var(--foc);outline-offset:-1px;z-index:1}#pst .fz span{overflow:hidden;text-overflow:clip}
+#pst .fw{background:var(--fw)}#pst .fs{background:var(--fs)}#pst .fe{background:var(--fe)}#pst .fl{background:var(--fl)}#pst .fa{background:var(--fa)}
+@media screen{:root[data-theme=dark] #pst .fz{color:#14161c}}
